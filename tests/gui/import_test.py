@@ -70,9 +70,12 @@ def run(exe, repo, out, db_path, ini_path):
             dialog.child_window(title_re=".*Browse.*", class_name="Button").click()
             chooser = app.window(title_re="Choose OFX.*")
             chooser.wait("visible enabled", timeout=20)
-            chooser.child_window(class_name="Edit").set_edit_text(str(repo / "tests" / "data" / name))
+            # 1148 is the file name in the standard dialog of Windows
+            edit = chooser.child_window(control_id=1148, class_name="Edit")
+            edit.set_edit_text(str(repo / "tests" / "data" / name))
             time.sleep(1)
-            chooser.child_window(title_re="&?Open", class_name="Button").click()
+            chooser.set_focus()
+            edit.type_keys("{END}{ENTER}")
             chooser.wait_not("visible", timeout=20)
             time.sleep(1)
             shot(name)
@@ -91,6 +94,11 @@ def run(exe, repo, out, db_path, ini_path):
         shot("end")
     except Exception:
         shot("failure")
+        for window in app.windows():
+            if window.is_visible():
+                print("WINDOW", repr(window.window_text()), window.class_name())
+                for child in window.descendants():
+                    print("   ", child.control_id(), child.class_name(), repr(child.window_text()[:100]))
         raise
     finally:
         app.kill()
