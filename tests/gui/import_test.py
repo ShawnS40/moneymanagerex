@@ -1,0 +1,124 @@
+"""Import the sample files in the running app on Windows, and check the database.
+
+Usage: python import_test.py <path to mmex.exe> <repository> <output folder>
+Requires pywinauto and Pillow. The database and settings are created from scratch.
+With "--prepare-only", only create them (this works on every platform).
+"""
+
+import pathlib
+import sqlite3
+import sys
+import time
+
+DB_VERSION = 21
+
+
+def prepare(repo, out):
+    out.mkdir(parents=True, exist_ok=True)
+    db_path, ini_path = out / "test.mmb", out / "mmexini.db3"
+    for path in (db_path, ini_path):
+        path.unlink(missing_ok=True)
+
+    db = sqlite3.connect(db_path)
+    db.executescript((repo / "database" / "tables.sql").read_text(encoding="utf-8").replace("_tr_", ""))
+    db.execute("delete from INFOTABLE_V1")
+    cad, = db.execute("select CURRENCYID from CURRENCYFORMATS_V1 where CURRENCY_SYMBOL='CAD'").fetchone()
+    info = {"DATAVERSION": "3", "DATEFORMAT": "%Y-%m-%d", "BASECURRENCYID": str(cad), "ISUSED": "FALSE"}
+    db.executemany("insert into INFOTABLE_V1(INFONAME, INFOVALUE) values(?, ?)", info.items())
+    db.execute(f"pragma user_version={DB_VERSION}")
+    db.commit()
+    db.close()
+
+    ini = sqlite3.connect(ini_path)
+    ini.executescript(
+        "CREATE TABLE SETTING_V1(SETTINGID integer not null primary key,"
+        " SETTINGNAME TEXT COLLATE NOCASE NOT NULL UNIQUE, SETTINGVALUE TEXT);"
+    )
+    settings = {"UUID": "test", "UID": "test", "SENDUSAGESTATS": "FALSE", "SHOWBEGINAPP": "FALSE"}
+    ini.executemany("insert into SETTING_V1(SETTINGNAME, SETTINGVALUE) values(?, ?)", settings.items())
+    ini.commit()
+    ini.close()
+    return db_path, ini_path
+
+
+def run(exe, repo, out, db_path, ini_path):
+    from PIL import ImageGrab
+    from pywinauto import Application
+
+    shots = 0
+
+    def shot(name):
+        nonlocal shots
+        shots += 1
+        ImageGrab.grab().save(out / f"{shots:02d}-{name}.png")
+
+    app = Application(backend="win32").start(f'"{exe}" -s -i "{ini_path}" "{db_path}"')
+    try:
+        main = app.window(title_re=r".*test\.mmb.*")
+        main.wait("visible enabled", timeout=60)
+        time.sleep(3)
+        shot("start")
+
+        def import_file(name):
+            menu = main.menu()
+            item = next(i for m in menu.items() if "File" in m.text()
+                        for s in m.sub_menu().items() if "Import" in s.text()
+                        for i in s.sub_menu().items() if "QBO" in i.text())
+            main.post_message(0x0111, item.item_id())  # WM_COMMAND
+            dialog = app.window(title_re="Import OFX, QFX or QBO.*")
+            dialog.wait("visible enabled", timeout=20)
+            dialog.child_window(title_re=".*Browse.*", class_name="Button").click()
+            chooser = app.window(title_re="Choose OFX.*")
+            chooser.wait("visible enabled", timeout=20)
+            chooser.child_window(class_name="Edit").set_edit_text(str(repo / "tests" / "data" / name))
+            time.sleep(1)
+            chooser.child_window(title_re="&?Open", class_name="Button").click()
+            chooser.wait_not("visible", timeout=20)
+            time.sleep(1)
+            shot(name)
+            dialog.child_window(title_re="&?Import", class_name="Button").click()
+            summary = app.window(title="Import Summary")
+            summary.wait("visible enabled", timeout=30)
+            time.sleep(1)
+            shot(name + "-summary")
+            summary.child_window(title_re="&?OK", class_name="Button").click()
+            summary.wait_not("visible", timeout=20)
+            time.sleep(2)
+
+        import_file("bank-two-accounts.qbo")
+        import_file("credit-card.qfx")
+        import_file("bank-two-accounts.qbo")  # everything is a duplicate
+        shot("end")
+    except Exception:
+        shot("failure")
+        raise
+    finally:
+        app.kill()
+
+
+def check(db_path):
+    db = sqlite3.connect(db_path)
+    accounts = db.execute(
+        "select ACCOUNTNAME, ACCOUNTTYPE, ACCOUNTNUM, HELDAT, CURRENCY_SYMBOL, round(INITIALBAL, 2),"
+        " (select count(*) from CHECKINGACCOUNT_V1 t where t.ACCOUNTID = a.ACCOUNTID)"
+        " from ACCOUNTLIST_V1 a join CURRENCYFORMATS_V1 using(CURRENCYID) order by ACCOUNTNUM"
+    ).fetchall()
+    for account in accounts:
+        print(account)
+    assert accounts == [
+        ("RBC Royal Bank Checking 1111", "Checking", "01234-5551111", "RBC Royal Bank", "CAD", 1000.0, 3),
+        ("RBC Royal Bank Savings 2222", "Checking", "01234-5552222", "RBC Royal Bank", "USD", 100.0, 1),
+        ("Example Card Co Credit Card 9876", "Credit Card", "4500 0000 0000 9876", "Example Card Co", "CAD", -100.0, 4),
+    ]
+    payees = [name for name, in db.execute("select PAYEENAME from PAYEE_V1")]
+    assert "CAF\u00c9 M&M" in payees, payees
+    print("import test passed")
+
+
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    exe_path, repo_path, out_path = (pathlib.Path(a).resolve() for a in args)
+    paths = prepare(repo_path, out_path)
+    if "--prepare-only" not in sys.argv:
+        run(exe_path, repo_path, out_path, *paths)
+        check(paths[0])
