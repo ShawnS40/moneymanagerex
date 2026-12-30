@@ -53,7 +53,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/wxWidgets
-          key: wxWidgets-${{ env.WX_VERSION }}-${{ matrix.os }}-universal-v1
+          key: wxWidgets-${{ env.WX_VERSION }}-${{ matrix.os }}-universal-v2
 
       - name: Build wxWidgets
         if: steps.wx-cache.outputs.cache-hit != 'true'
@@ -65,6 +65,7 @@ jobs:
           mkdir wxWidgets/build-cocoa && cd wxWidgets/build-cocoa
           ../configure --enable-std_containers --disable-shared --with-cxx=17 \
             --with-macosx-version-min=${MACOSX_DEPLOYMENT_TARGET} \
+            --with-regex=builtin --with-libwebp=builtin --with-libpng=builtin --with-libjpeg=builtin \
             --without-libtiff --enable-universal-binary=arm64,x86_64
           make -j$(sysctl -n hw.ncpu)
 
@@ -103,6 +104,9 @@ jobs:
           codesign --force --deep --sign - dmg/*.app
           codesign --verify --deep --strict dmg/*.app
           lipo -info dmg/*.app/Contents/MacOS/*
+          # Libraries of Homebrew do not exist on the Mac of the user.
+          otool -L dmg/*.app/Contents/MacOS/mmex
+          ! otool -L dmg/*.app/Contents/MacOS/mmex | grep -E '/usr/local|/opt/homebrew'
           ln -s /Applications dmg/Applications
           hdiutil create -volname "Money Manager Ex" -srcfolder dmg -format UDZO MoneyManagerEx-QBO-QFX.dmg
 
@@ -111,3 +115,21 @@ jobs:
           name: MoneyManagerEx-${{ matrix.os }}
           path: MoneyManagerEx-QBO-QFX.dmg
           if-no-files-found: error
+
+      - name: Test that the app starts from the disk image
+        run: |
+          python3 tests/gui/import_test.py none . gui-test --prepare-only
+          hdiutil attach MoneyManagerEx-QBO-QFX.dmg -mountpoint /tmp/mmex-dmg -nobrowse
+          /tmp/mmex-dmg/*.app/Contents/MacOS/mmex -s -i "$PWD/gui-test/mmexini.db3" "$PWD/gui-test/test.mmb" &
+          pid=$!
+          sleep 25
+          screencapture -x gui-test/start.png || true
+          kill -0 $pid
+          kill $pid
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui-test-${{ matrix.os }}
+          path: gui-test
+          if-no-files-found: ignore
