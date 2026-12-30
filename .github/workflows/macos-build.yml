@@ -10,11 +10,30 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces a run that is still waiting or building.
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   WX_VERSION: 3.3.4
   MACOSX_DEPLOYMENT_TARGET: "12.0"
 
 jobs:
+  # Quick check of the file reader, which does not need a Mac.
+  parser-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ libwxgtk3.2-dev
+          g++ -std=c++17 -Isrc tests/ofx_parser_test.cpp src/import_export/ofx_parser.cpp \
+            $(wx-config --cxxflags --libs base) -o ofx_parser_test
+          LC_ALL=C.UTF-8 ./ofx_parser_test tests/data
+
   build:
     runs-on: macos-15
     timeout-minutes: 120
