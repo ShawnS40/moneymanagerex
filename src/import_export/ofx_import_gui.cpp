@@ -19,8 +19,6 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 ********************************************************/
 
 #include "base/_defs.h"
-#include <wx/xml/xml.h>
-#include <wx/sstream.h>
 #include <wx/grid.h>
 #include <wx/event.h>
 #include <wx/file.h>
@@ -36,11 +34,13 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 
 #include "model/AccountModel.h"
 #include "model/CategoryModel.h"
+#include "model/CurrencyModel.h"
 #include "model/TrxModel.h"
 #include "model/PayeeModel.h"
 
 #include "ofx_import_gui.h"
 #include "payeematchandmerge.h"
+#include "util/mmNavigatorList.h"
 
 wxBEGIN_EVENT_TABLE(mmOFXImportDialog, wxDialog)
 EVT_BUTTON(wxID_OPEN, mmOFXImportDialog::OnBrowse)
@@ -920,13 +920,13 @@ void mmPayeeSelectionDialog::OnPayeeChoice(wxCommandEvent& event)
 }
 
 mmOFXImportDialog::mmOFXImportDialog(wxWindow* parent)
-    : wxDialog(parent, wxID_ANY, _("Import OFX file"), wxDefaultPosition, wxSize(500, 360), wxCAPTION | wxCLOSE_BOX | wxMINIMIZE_BOX), fileNameCtrl_(nullptr),
-      accountDropDown_(nullptr), account_id_(0), payeeRegExCheckBox_(nullptr), useFuzzyMatchingCheckBox_(nullptr), fuzzyConfidenceChoice_(nullptr),
+    : wxDialog(parent, wxID_ANY, _("Import OFX, QFX or QBO file"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxCLOSE_BOX | wxMINIMIZE_BOX | wxRESIZE_BORDER), fileNameCtrl_(nullptr),
+      statementsPanel_(nullptr), autoPayeeCheckBox_(nullptr), payeeRegExCheckBox_(nullptr), useFuzzyMatchingCheckBox_(nullptr), fuzzyConfidenceChoice_(nullptr),
       markFuzzyFollowUpCheckBox_(nullptr), transferCategId_(-1), importStartTime_(0), promptFuzzyConfirmationCheckBox_(nullptr)
 {
     wxBoxSizer* mainSizer = new wxBoxSizer(wxVERTICAL);
 
-    mainSizer->Add(new wxStaticText(this, wxID_ANY, _("&OFX File:")), 0, wxALL, 5);
+    mainSizer->Add(new wxStaticText(this, wxID_ANY, _("&OFX, QFX or QBO File:")), 0, wxALL, 5);
     fileNameCtrl_ = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_READONLY);
     wxButton* browseButton = new wxButton(this, wxID_OPEN, _tu("&Browse…"));
     wxBoxSizer* fileSizer = new wxBoxSizer(wxHORIZONTAL);
@@ -934,20 +934,16 @@ mmOFXImportDialog::mmOFXImportDialog(wxWindow* parent)
     fileSizer->Add(browseButton, 0, wxALL, 5);
     mainSizer->Add(fileSizer, 0, wxEXPAND);
 
-    mainSizer->Add(new wxStaticText(this, wxID_ANY, _("&Account:")), 0, wxALL, 5);
-    accountDropDown_ = new wxChoice(this, wxID_ANY);
-    for (const auto& account_d : AccountModel::instance().find_data_a(
-        TableClause::ORDERBY(AccountCol::NAME_ACCOUNTNAME)
-    )) {
-        wxString accountIdStr = wxString::Format("%lld", account_d.m_id.GetValue());
-        int idx = accountDropDown_->Append(
-            account_d.m_name,
-            new wxStringClientData(accountIdStr)
-        );
-        if (account_d.m_id == account_id_)
-            accountDropDown_->SetSelection(idx);
-    }
-    mainSizer->Add(accountDropDown_, 0, wxALL | wxEXPAND, 5);
+    // Filled by ShowStatements() with the accounts found in the file
+    statementsPanel_ = new wxPanel(this, wxID_ANY);
+    statementsPanel_->SetSizer(new wxBoxSizer(wxVERTICAL));
+    mainSizer->Add(statementsPanel_, 0, wxEXPAND);
+
+    autoPayeeCheckBox_ = new wxCheckBox(this, wxID_ANY,
+        _("Create &new payees from the file without asking")
+    );
+    autoPayeeCheckBox_->SetValue(true);
+    mainSizer->Add(autoPayeeCheckBox_, 0, wxALL, 5);
 
     payeeRegExCheckBox_ = new wxCheckBox(this, wxID_ANY,
         _("Use &existing regex patterns to automatically match payees"),
@@ -998,9 +994,7 @@ mmOFXImportDialog::mmOFXImportDialog(wxWindow* parent)
     mainSizer->Add(buttonSizer, 0, wxALIGN_CENTER | wxALL, 5);
 
     SetSizer(mainSizer);
-    SetMinSize(wxSize(500, 360));
-    SetMaxSize(wxSize(-1, 360));
-    Layout();
+    ShowStatements();
 
     useFuzzyMatchingCheckBox_->Bind(
         wxEVT_CHECKBOX,
@@ -1083,330 +1077,335 @@ void mmOFXImportDialog::loadRegexMappings()
 void mmOFXImportDialog::OnBrowse(wxCommandEvent& /*event*/)
 {
     wxFileDialog dlg(this,
-        _("Choose OFX file"),
+        _("Choose OFX, QFX or QBO file"),
         wxEmptyString, wxEmptyString,
-        "OFX files (*.ofx)|*.ofx",
+        _("Bank files (*.ofx;*.qfx;*.qbo)") + "|*.ofx;*.qfx;*.qbo;*.OFX;*.QFX;*.QBO|"
+            + _("All files") + "|" + wxFileSelectorDefaultWildcardStr,
         wxFD_OPEN | wxFD_FILE_MUST_EXIST
     );
-    if (dlg.ShowModal() == wxID_OK) {
-        fileNameCtrl_->SetValue(dlg.GetPath());
-        long pos = fileNameCtrl_->XYToPosition(fileNameCtrl_->GetLineLength(0), 0);
-        fileNameCtrl_->SetInsertionPoint(pos);
-        fileNameCtrl_->ShowPosition(pos); // Ensure the view scrolls to this position
+    if (dlg.ShowModal() != wxID_OK)
+        return;
 
-        wxFile file(dlg.GetPath());
-        if (!file.IsOpened()) {
-            wxLogError("Failed to open OFX file: %s", dlg.GetPath());
-            return;
+    fileNameCtrl_->ChangeValue(LoadFile(dlg.GetPath()) ? dlg.GetPath() : wxString());
+    fileNameCtrl_->SetInsertionPointEnd();
+    ShowStatements();
+}
+
+bool mmOFXImportDialog::LoadFile(const wxString& filePath)
+{
+    statements_.clear();
+
+    wxString error;
+    wxFile file(filePath);
+    if (!file.IsOpened())
+        error = _("The file cannot be opened.");
+    else {
+        std::vector<char> data(static_cast<size_t>(file.Length()));
+        const ssize_t count = data.empty() ? 0 : file.Read(data.data(), data.size());
+        if (count == wxInvalidOffset)
+            error = _("The file cannot be read.");
+        else
+            OFXParser::parse(data.data(), static_cast<size_t>(count), statements_, error);
+    }
+
+    if (!error.empty()) {
+        wxMessageBox(filePath + "\n\n" + error, _("Error"), wxOK | wxICON_ERROR, this);
+        return false;
+    }
+    return true;
+}
+
+// Show what is known about each account in the file, and where it will be imported.
+void mmOFXImportDialog::ShowStatements()
+{
+    accountChoices_.clear();
+    wxSizer* sizer = statementsPanel_->GetSizer();
+    sizer->Clear(true);
+
+    if (statements_.empty()) {
+        sizer->Add(new wxStaticText(statementsPanel_, wxID_ANY,
+            _("The institution, account type, currency and balance are read from the file.")
+        ), 0, wxALL, 5);
+    }
+
+    const AccountModel::DataA account_a = AccountModel::instance().find_data_a(
+        TableClause::ORDERBY(AccountCol::NAME_ACCOUNTNAME)
+    );
+
+    for (const auto& stmt : statements_) {
+        const wxString institution = stmt.institution();
+        wxString text = wxString::Format("%s, %s, %s, %s",
+            institution.empty() ? _("Institution not named in the file") : institution,
+            wxGetTranslation(stmt.type_label()),
+            wxString::Format(_("account ending in %s"), stmt.account_suffix()),
+            stmt.currency
+        );
+        text += "\n" + wxString::Format(_("%zu transactions"), stmt.transactions.size());
+        if (!stmt.start_date.empty() && !stmt.end_date.empty())
+            text += wxString::Format(_(", %1$s to %2$s"), stmt.start_date, stmt.end_date);
+        if (stmt.has_balance)
+            text += wxString::Format(_(", balance %.2f"), stmt.balance);
+        if (stmt.kind == OFXStatement::INVESTMENT)
+            text += "\n" + _("Only cash transactions can be imported from an investment account, not trades.");
+
+        wxStaticText* label = new wxStaticText(statementsPanel_, wxID_ANY, "");
+        label->SetLabelText(text);
+        sizer->Add(label, 0, wxLEFT | wxRIGHT | wxTOP, 5);
+
+        // The client data is the account id, or -1 for a new account, or 0 to skip.
+        wxChoice* choice = new wxChoice(statementsPanel_, wxID_ANY);
+        choice->Append(_("Do not import"), new wxStringClientData("0"));
+        choice->SetSelection(0);
+        if (stmt.kind != OFXStatement::INVESTMENT) {
+            choice->SetSelection(choice->Append(
+                wxString::Format(_("Create new account: %s"), NewAccountName(stmt)),
+                new wxStringClientData("-1")
+            ));
         }
-        wxString fileContent;
-        wxFileOffset length = file.Length();
-        wxCharBuffer buffer(length);
-        file.Read(buffer.data(), length);
-        fileContent = wxString::FromUTF8(buffer.data(), length);
-        file.Close();
-
-        wxLogDebug("OFX file content (first 500 chars): %s", fileContent.Left(500));
-
-        wxString xmlContent = fileContent;
-        xmlContent.Replace("\r\n", "\n");
-        xmlContent.Replace("\r", "\n");
-        wxString acctId;
-        wxStringTokenizer tokenizer(xmlContent, "\n");
-        while (tokenizer.HasMoreTokens()) {
-            wxString currentLine = tokenizer.GetNextToken().Trim().Trim(false);
-            wxLogDebug("Processing line: %s", currentLine);
-            if (currentLine.StartsWith("<ACCTID>")) {
-                acctId = currentLine.AfterFirst('>').BeforeFirst('<');
-                acctId.Trim(true).Trim(false);
-                if (!acctId.IsEmpty()) {
-                    wxLogDebug("Found ACCTID: '%s'", acctId);
-                    break;
-                }
-                else {
-                    wxLogWarning("Empty ACCTID found in line: %s", currentLine);
-                }
-            }
-        }
-
-        if (acctId.IsEmpty()) {
-            wxLogWarning("No ACCTID found in OFX file: %s", dlg.GetPath());
-            accountDropDown_->SetSelection(0); // Default to first account
-            return;
-        }
-
-        bool accountFound = false;
-        for (unsigned int i = 0; i < accountDropDown_->GetCount(); ++i) {
-            wxStringClientData* data = static_cast<wxStringClientData*>(
-                accountDropDown_->GetClientObject(i)
+        const AccountData* match_n = FindAccount(stmt);
+        const int64 match_id = match_n ? match_n->m_id : int64(-1);
+        for (const auto& account_d : account_a) {
+            const int idx = choice->Append(account_d.m_name,
+                new wxStringClientData(wxString::Format("%lld", account_d.m_id.GetValue()))
             );
-            if (data) {
-                long long tempAccountId;
-                if (data->GetData().ToLongLong(&tempAccountId)) {
-                    const AccountData* account_n = AccountModel::instance().get_idN_data_n(
-                        tempAccountId
-                    );
-                    if (account_n) {
-                        wxString accountNum = account_n->m_num;
-                        accountNum.Trim(true).Trim(false); // Normalize
-                        acctId.Trim(true).Trim(false);     // Normalize
-                        wxLogDebug("Comparing ACCTID '%s' with ACCOUNTNUM '%s' for account '%s' (ID: %lld)",
-                            acctId, accountNum, account_n->m_name, tempAccountId
-                        );
-                        if (accountNum.IsSameAs(acctId, false)) {
-                            // Case-insensitive
-                            accountDropDown_->SetSelection(i);
-                            account_id_ = tempAccountId;
-                            wxLogDebug("Matched account: '%s' (ID: %lld, ACCOUNTNUM: '%s') at index %d",
-                                account_n->m_name, account_id_.GetValue(), accountNum, i
-                            );
-                            accountFound = true;
-                            break;
-                        }
-                    }
-                }
-            }
+            if (account_d.m_id == match_id)
+                choice->SetSelection(idx);
         }
+        sizer->Add(choice, 0, wxALL | wxEXPAND, 5);
+        accountChoices_.push_back(choice);
+    }
 
-        if (!accountFound) {
-            wxLogDebug("No account matched ACCTID '%s', defaulting to first account", acctId);
-            accountDropDown_->SetSelection(0);
+    SetMinSize(wxDefaultSize);
+    GetSizer()->Layout();
+    GetSizer()->SetSizeHints(this);
+    SetSize(wxMax(GetSize().GetWidth(), FromDIP(560)), GetSize().GetHeight());
+    Layout();
+}
+
+const AccountData* mmOFXImportDialog::FindAccount(const OFXStatement& stmt) const
+{
+    const wxString account_num = OFXParser::normalize_account_id(stmt.account_id);
+    if (account_num.empty())
+        return nullptr;
+
+    int64 best_id = -1;
+    int best_score = -1;
+    for (const auto& account_d : AccountModel::instance().find_data_a()) {
+        if (OFXParser::normalize_account_id(account_d.m_num) != account_num)
+            continue;
+        // Different institutions may use the same number.
+        const wxString institution = stmt.institution();
+        const int score = (account_d.is_open() ? 1 : 0)
+            + (!institution.empty() && account_d.m_held_at.IsSameAs(institution, false) ? 2 : 0);
+        if (score > best_score) {
+            best_score = score;
+            best_id = account_d.m_id;
         }
     }
+    return best_id > 0 ? AccountModel::instance().get_idN_data_n(best_id) : nullptr;
+}
+
+wxString mmOFXImportDialog::NewAccountName(const OFXStatement& stmt) const
+{
+    wxString name = stmt.institution() + " "
+        + wxGetTranslation(stmt.type_label()) + " "
+        + stmt.account_suffix();
+    name.Trim(true).Trim(false);
+
+    wxString unique_name = name;
+    for (int i = 2; AccountModel::instance().get_name_data_n(unique_name); ++i)
+        unique_name = wxString::Format("%s (%d)", name, i);
+    return unique_name;
+}
+
+int64 mmOFXImportDialog::CreateAccount(const OFXStatement& stmt)
+{
+    int type_id = mmNavigatorItem::TYPE_ID_CHECKING;
+    if (stmt.kind == OFXStatement::CREDIT_CARD)
+        type_id = mmNavigatorItem::TYPE_ID_CREDIT_CARD;
+    else if (stmt.account_type == "CREDITLINE")
+        type_id = mmNavigatorItem::TYPE_ID_LOAN;
+    else if (stmt.account_type == "CD")
+        type_id = mmNavigatorItem::TYPE_ID_TERM;
+    wxString type_name = mmNavigatorList::instance().type_name(type_id);
+
+    // Prefer a custom account type with the same name, e.g., "Savings"
+    const wxString type_label = stmt.type_label();
+    for (mmNavigatorItem* item = mmNavigatorList::instance().getFirstAccount();
+        item;
+        item = mmNavigatorList::instance().getNextAccount(item)
+    ) {
+        if (item->dbaccid.IsSameAs(type_label, false)) {
+            type_name = item->dbaccid;
+            break;
+        }
+    }
+
+    const CurrencyData* currency_n = CurrencyModel::instance().get_symbol_data_n(stmt.currency);
+    if (!currency_n)
+        currency_n = CurrencyModel::instance().get_base_data_n();
+    if (!currency_n)
+        return -1;
+
+    const wxString first_date = stmt.first_date();
+    AccountData new_account_d = AccountData();
+    new_account_d.m_name        = NewAccountName(stmt);
+    new_account_d.m_type_       = type_name;
+    new_account_d.m_favorite    = AccountFavorite(true);
+    new_account_d.m_currency_id = currency_n->m_id;
+    new_account_d.m_num         = stmt.account_id;
+    new_account_d.m_held_at     = stmt.institution();
+    new_account_d.m_open_date   = first_date.empty() ? mmDate::today() : mmDate(first_date);
+    stmt.opening_balance(new_account_d.m_open_balance);
+
+    const std::pair<wxString, wxString> details[] = {
+        { _("Account type"),        wxGetTranslation(type_label) },
+        { _("Bank or routing number"), stmt.bank_id },
+        { _("Branch"),              stmt.branch_id },
+        { _("Institution ID"),      stmt.fid.empty() ? stmt.intu_bid : stmt.fid }
+    };
+    for (const auto& detail : details) {
+        if (!detail.second.empty())
+            new_account_d.m_notes += detail.first + ": " + detail.second + "\n";
+    }
+    new_account_d.m_notes.Trim();
+
+    if (!AccountModel::instance().add_data_n(new_account_d))
+        return -1;
+    return new_account_d.m_id;
+}
+
+// Fill in the blanks of an existing account, such that it is found automatically
+// next time. Never overwrite what the user has entered.
+void mmOFXImportDialog::CompleteAccount(int64 account_id, const OFXStatement& stmt)
+{
+    const AccountData* account_n = AccountModel::instance().get_idN_data_n(account_id);
+    if (!account_n)
+        return;
+
+    AccountData account_d = *account_n;
+    if (account_d.m_num.empty())
+        account_d.m_num = stmt.account_id;
+    if (account_d.m_held_at.empty())
+        account_d.m_held_at = stmt.institution();
+    if (account_d.m_num != account_n->m_num || account_d.m_held_at != account_n->m_held_at)
+        AccountModel::instance().update_data_n(account_d);
 }
 
 void mmOFXImportDialog::OnImport(wxCommandEvent& /*event*/)
 {
-    wxString filePath = fileNameCtrl_->GetValue();
-    if (filePath.empty()) {
+    if (statements_.empty()) {
         wxMessageBox(_("No OFX file selected."), _("Error"), wxOK | wxICON_ERROR);
         return;
     }
 
-    wxString accountName = accountDropDown_->GetStringSelection();
-    if (accountName.empty()) {
+    std::vector<long long> account_ids;
+    bool has_selection = false;
+    for (size_t i = 0; i < statements_.size(); ++i) {
+        const wxStringClientData* data = dynamic_cast<wxStringClientData*>(
+            accountChoices_[i]->GetClientObject(accountChoices_[i]->GetSelection())
+        );
+        long long account_id = 0;
+        if (data)
+            data->GetData().ToLongLong(&account_id);
+        account_ids.push_back(account_id);
+        if (account_id != 0)
+            has_selection = true;
+
+        const CurrencyData* currency_n = account_id > 0
+            ? AccountModel::instance().get_id_currency_p(account_id)
+            : CurrencyModel::instance().get_symbol_data_n(statements_[i].currency);
+        const wxString symbol = currency_n ? currency_n->m_symbol : wxString();
+        if (account_id != 0 && !statements_[i].currency.empty() && symbol != statements_[i].currency) {
+            const wxString question = account_id > 0
+                ? wxString::Format(
+                    _("The file is in %1$s, but the account \"%2$s\" is in %3$s. Import anyway?"),
+                    statements_[i].currency, accountChoices_[i]->GetStringSelection(), symbol
+                )
+                : wxString::Format(
+                    _("The currency %s is not defined. Create the account in the base currency?"),
+                    statements_[i].currency
+                );
+            if (wxMessageBox(question, _("Import"), wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this) != wxYES)
+                return;
+        }
+    }
+    if (!has_selection) {
         wxMessageBox(_("No account selected."), _("Error"), wxOK | wxICON_ERROR);
         return;
     }
 
-    wxStringClientData* data = static_cast<wxStringClientData*>(
-        accountDropDown_->GetClientObject(accountDropDown_->GetSelection())
-    );
-    if (!data) {
-        wxMessageBox(_("Invalid account selection."), _("Error"), wxOK | wxICON_ERROR);
-        return;
-    }
-
-    long long tempAccountId;
-    if (!data->GetData().ToLongLong(&tempAccountId)) {
-        wxMessageBox(_("Invalid account ID."), _("Error"), wxOK | wxICON_ERROR);
-        return;
-    }
-    account_id_ = tempAccountId;
-
-    const AccountData* account_n = AccountModel::instance().get_idN_data_n(
-        static_cast<int64>(account_id_.GetValue())
-    );
-    if (!account_n) {
-        wxMessageBox(
-            wxString::Format(_("Account ID %s does not exist."), account_id_.ToString()),
-            _("Error"),
-            wxOK | wxICON_ERROR
-        );
-        return;
-    }
-
-    wxLogDebug("Starting OFX import: File='%s', Account='%s' (ID=%lld)",
-        filePath, accountName, account_id_.GetValue()
-    );
     importStartTime_ = wxGetUTCTimeMillis();
+    importedIds_.clear();
     std::vector<OFXImportResult> importResults;
     OFXImportStats stats;
-    // Capture return value but don't use it for popup
-    bool importCompleted = ParseOFX(filePath, importResults, stats);
-    wxLogDebug("Import completed: %s, Results=%zu",
-        importCompleted ? "Yes" : "No",
-        importResults.size()
-    );
-    if (!importCompleted) {
-        wxLogDebug("Import was canceled by user; showing partial results.");
+    wxArrayString accountNotes;
+
+    for (size_t i = 0; i < statements_.size(); ++i) {
+        const OFXStatement& stmt = statements_[i];
+        if (account_ids[i] == 0)
+            continue;
+
+        const bool is_new = account_ids[i] < 0;
+        int64 account_id = account_ids[i];
+        if (is_new)
+            account_id = CreateAccount(stmt);
+        else
+            CompleteAccount(account_id, stmt);
+        const AccountData* account_n = AccountModel::instance().get_idN_data_n(account_id);
+        if (!account_n) {
+            wxMessageBox(_("The account cannot be created."), _("Error"), wxOK | wxICON_ERROR);
+            break;
+        }
+
+        const int imported = stats.importedTransactions;
+        const bool completed = ImportTransactions(stmt, account_id, importResults, stats);
+
+        account_n = AccountModel::instance().get_idN_data_n(account_id);
+        wxString note = wxString::Format(is_new
+                ? _("%1$s (new account): %2$d imported")
+                : _("%1$s: %2$d imported"),
+            account_n->m_name, stats.importedTransactions - imported
+        );
+        if (stmt.has_balance) {
+            const wxString date = stmt.balance_date.empty() ? mmDate::today().isoDate() : stmt.balance_date;
+            note += "\n    " + wxString::Format(
+                _("Balance on %1$s: %2$.2f at the institution, %3$.2f here"),
+                date, stmt.balance,
+                AccountModel::instance().get_data_balance_to_date(*account_n, mmDate(date))
+            );
+        }
+        accountNotes.Add(note);
+
+        if (!completed)
+            break; // canceled by the user
     }
+
     // Always show summary, even if canceled
-    wxLogDebug("Showing import summary with %zu transactions processed", importResults.size());
-    mmOFXImportSummaryDialog summaryDlg(this, importResults, stats, importStartTime_);
+    mmOFXImportSummaryDialog summaryDlg(this, importResults, stats, accountNotes, importStartTime_);
     summaryDlg.ShowModal();
 
     EndModal(wxID_OK);
 }
 
-bool mmOFXImportDialog::ParseOFX(
-    const wxString& filePath,
-    std::vector<OFXImportResult>& importResults,
-    OFXImportStats& stats
-) {
-    wxFile file(filePath);
-    if (!file.IsOpened()) {
-        wxLogError("Failed to open OFX file: %s", filePath);
-        return false;
-    }
-
-    wxString fileContent;
-    wxFileOffset length = file.Length();
-    wxCharBuffer buffer(length);
-    file.Read(buffer.data(), length);
-    fileContent = wxString::FromUTF8(buffer.data(), length);
-    file.Close();
-
-    wxLogDebug("Raw OFX content (first 500 chars): %s", fileContent.Left(500));
-
-    // Preprocess OFX content
-    wxString xmlContent = fileContent;
-    xmlContent.Replace("\r\n", "\n");
-    xmlContent.Replace("\r", "\n");
-
-    // Remove SGML header
-    int ofxStart = xmlContent.Find("<OFX>");
-    if (ofxStart == wxNOT_FOUND) {
-        wxLogError("No <OFX> tag found in file: %s", filePath);
-        return false;
-    }
-    xmlContent = xmlContent.Mid(ofxStart);
-
-    // Build a well-formed XML string
-    wxString newXmlContent = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
-    wxStringTokenizer tokenizer(xmlContent, "\n");
-    wxArrayString openTags; // Stack to track open tags
-
-    while (tokenizer.HasMoreTokens()) {
-        wxString currentLine = tokenizer.GetNextToken().Trim().Trim(false);
-        if (currentLine.IsEmpty())
+// Some institutions reuse a FITID for unrelated transactions, hence the FITID
+// is not sufficient. A transaction may have been edited after it was imported,
+// hence do not require that everything is equal.
+bool mmOFXImportDialog::IsDuplicate(const OFXTransaction& trx, int64 account_id) const
+{
+    TrxModel::DataA trx_a = TrxModel::instance().find_data_a(
+        TrxCol::WHERE_TRANSACTIONNUMBER(OP_EQ, trx.fitid)
+    );
+    for (const auto& trx_d : trx_a) {
+        if (trx_d.m_account_id != account_id && !(trx_d.is_transfer() && trx_d.m_to_account_id_n == account_id))
             continue;
-
-        wxLogDebug("Processing line: %s", currentLine);
-
-        // Closing tag
-        if (currentLine.StartsWith("</")) {
-            wxString tag = currentLine.AfterFirst('/').BeforeFirst('>');
-            if (!openTags.IsEmpty() && openTags.Last() == tag) {
-                openTags.RemoveAt(openTags.GetCount() - 1); // Pop the matching tag
-                newXmlContent << currentLine << "\n";
-                wxLogDebug("Closed tag: %s", tag);
-            }
-            else {
-                wxLogDebug("Unmatched closing tag ignored: %s", tag);
-                // Optionally, we could add error handling here
-            }
-        }
-        // Opening tag
-        else if (currentLine.StartsWith("<") && !currentLine.EndsWith("/>")) {
-            wxString tag = currentLine.AfterFirst('<').BeforeFirst('>');
-            if (tag.Contains(" "))
-                tag = tag.BeforeFirst(' '); // Strip attributes
-            if (!tag.IsEmpty()) {
-                // Check if the line already contains content (e.g., <CODE>0)
-                wxString content = currentLine.AfterFirst('>').Trim(false);
-                if (!content.IsEmpty() && !content.StartsWith("<")) {
-                    // This is a tag with immediate content, so close it immediately
-                    newXmlContent << currentLine << "</" << tag << ">\n";
-                    wxLogDebug("Added tag with content: %s", tag);
-                }
-                else {
-                    // Standard opening tag
-                    openTags.Add(tag);
-                    newXmlContent << currentLine << "\n";
-                    wxLogDebug("Added opening tag: %s", tag);
-                }
-            }
-        }
-        else {
-            // Self-closing or already complete tag
-            newXmlContent << currentLine << "\n";
-            wxLogDebug("Added complete line: %s", currentLine);
-        }
+        const double amount = trx_d.m_account_id == account_id ? trx_d.m_amount : trx_d.m_to_amount;
+        const bool same_amount = fabs(amount - fabs(trx.amount)) < 0.005;
+        const bool same_date = trx_d.m_isoDate() == trx.date;
+        if (importedIds_.count(trx_d.m_id) > 0 ? (same_amount && same_date) : (same_amount || same_date))
+            return true;
     }
-
-    // Close any remaining open tags
-    for (int i = openTags.GetCount() - 1; i >= 0; --i) {
-        wxString tag = openTags[i];
-        newXmlContent << "</" << tag << ">\n";
-        wxLogDebug("Added missing closing tag: %s", tag);
-    }
-
-    wxLogDebug("Preprocessed XML content (first 1000 chars): %s", newXmlContent.Left(1000));
-
-    // Parse with wxXmlDocument
-    wxXmlDocument doc;
-    wxStringInputStream input(newXmlContent);
-    if (!doc.Load(input)) {
-        wxLogError("Failed to parse preprocessed OFX XML content from file: %s", filePath);
-        return false;
-    }
-
-    wxXmlNode* root = doc.GetRoot();
-    if (!root || root->GetName() != "OFX") {
-        wxLogError("No <OFX> root element found after preprocessing in file: %s", filePath);
-        return false;
-    }
-
-    // Debug the XML tree
-    wxXmlNode* child = root->GetChildren();
-    wxString foundTags;
-    while (child) {
-        if (child->GetType() == wxXML_ELEMENT_NODE) {
-            foundTags << child->GetName() << " ";
-            wxLogDebug("Child of <OFX>: %s", child->GetName());
-        }
-        child = child->GetNext();
-    }
-    wxLogDebug("All children of <OFX>: %s", foundTags);
-
-    wxXmlNode* bankmsgs = root->GetChildren();
-    while (bankmsgs) {
-        if (bankmsgs->GetType() == wxXML_ELEMENT_NODE && bankmsgs->GetName().Upper() == "BANKMSGSRSV1")
-            break;
-        bankmsgs = bankmsgs->GetNext();
-    }
-    if (!bankmsgs) {
-        wxLogError("No <BANKMSGSRSV1> element found in file: %s", filePath);
-        return false;
-    }
-
-    wxXmlNode* stmttrnrs = bankmsgs->GetChildren();
-    while (stmttrnrs) {
-        if (stmttrnrs->GetType() == wxXML_ELEMENT_NODE && stmttrnrs->GetName().Upper() == "STMTTRNRS")
-            break;
-        stmttrnrs = stmttrnrs->GetNext();
-    }
-    if (!stmttrnrs) {
-        wxLogError("No <STMTTRNRS> element found in file: %s", filePath);
-        return false;
-    }
-
-    wxXmlNode* stmtrs = stmttrnrs->GetChildren();
-    while (stmtrs) {
-        if (stmtrs->GetType() == wxXML_ELEMENT_NODE && stmtrs->GetName().Upper() == "STMTRS")
-            break;
-        stmtrs = stmtrs->GetNext();
-    }
-    if (!stmtrs) {
-        wxLogError("No <STMTRS> element found in file: %s", filePath);
-        return false;
-    }
-
-    wxXmlNode* banktranlist = stmtrs->GetChildren();
-    while (banktranlist) {
-        if (banktranlist->GetType() == wxXML_ELEMENT_NODE &&
-            banktranlist->GetName().Upper() == "BANKTRANLIST"
-        )
-            break;
-        banktranlist = banktranlist->GetNext();
-    }
-    if (!banktranlist) {
-        wxLogError("No <BANKTRANLIST> element found in file: %s", filePath);
-        return false;
-    }
-
-    return ImportTransactions(banktranlist, account_id_, importResults, stats);
+    return false;
 }
 
 wxString mmOFXImportDialog::getPayeeName(
@@ -1528,112 +1527,74 @@ wxString mmOFXImportDialog::getPayeeName(
     return memo;
 }
 
-bool mmOFXImportDialog::ImportTransactions(wxXmlNode* banktranlist, wxLongLong accountID, std::vector<OFXImportResult>& results, OFXImportStats& stats)
-{
-    if (!banktranlist)
-        return false;
-
-    const AccountData* account = AccountModel::instance().get_idN_data_n(accountID);
+// Returns false if the import is canceled by the user.
+bool mmOFXImportDialog::ImportTransactions(
+    const OFXStatement& stmt,
+    int64 account_id,
+    std::vector<OFXImportResult>& results,
+    OFXImportStats& stats
+) {
+    const AccountData* account = AccountModel::instance().get_idN_data_n(account_id);
     if (!account)
         return false;
+    const wxString accountName = account->m_name;
 
     double minFuzzyConfidence = GetMinFuzzyConfidence();
     bool markFuzzyFollowUp = markFuzzyFollowUpCheckBox_->IsChecked();
 
-    stats = OFXImportStats();
-    int totalTransactions = 0;
+    const int totalTransactions = static_cast<int>(stmt.transactions.size());
     int newTransactions = 0;
-    for (wxXmlNode* stmttrn = banktranlist->GetChildren(); stmttrn; stmttrn = stmttrn->GetNext()) {
-        if (stmttrn->GetType() == wxXML_ELEMENT_NODE &&
-            stmttrn->GetName().Upper() == "STMTTRN"
-        ) {
-            totalTransactions++;
-            wxString fitid;
-            for (wxXmlNode* trnNode = stmttrn->GetChildren(); trnNode; trnNode = trnNode->GetNext()) {
-                if (trnNode->GetName().Upper() == "FITID") {
-                    fitid = trnNode->GetNodeContent().Trim(true).Trim(false);
-                    break;
-                }
-            }
-            // Check if this FITID exists in the current account
-            if (TrxModel::instance().find_count(
-                // CHECK: fitid may be empty and TRANSACTIONNUMBER may be NULL
-                TrxCol::WHERE_TRANSACTIONNUMBER(OP_EQ, fitid),
-                TrxCol::WHERE_ACCOUNTID(OP_EQ, account->m_id)
-            ) > 0) {
-                // Skip if duplicate in current account
-                continue;
-            }
+    for (const auto& ofx_trx : stmt.transactions) {
+        if (!IsDuplicate(ofx_trx, account_id))
             newTransactions++;
-        }
     }
-    stats.totalTransactions = totalTransactions;
+    stats.totalTransactions += totalTransactions;
 
     int transactionIndex = 0;
-    for (wxXmlNode* stmttrn = banktranlist->GetChildren(); stmttrn; stmttrn = stmttrn->GetNext()) {
-        if (stmttrn->GetType() != wxXML_ELEMENT_NODE ||
-            stmttrn->GetName().Upper() != "STMTTRN"
-        )
-            continue;
-
-        wxString fitid, dtposted, trnamt, memo;
-        for (wxXmlNode* trnNode = stmttrn->GetChildren(); trnNode; trnNode = trnNode->GetNext()) {
-            wxString nodeName = trnNode->GetName().Upper();
-            if (nodeName == "FITID")
-                fitid = trnNode->GetNodeContent().Trim(true).Trim(false);
-            else if (nodeName == "DTPOSTED")
-                dtposted = trnNode->GetNodeContent();
-            else if (nodeName == "TRNAMT")
-                trnamt = trnNode->GetNodeContent();
-            else if (nodeName == "MEMO")
-                memo = trnNode->GetNodeContent();
-        }
-
-        if (fitid.IsEmpty() || dtposted.IsEmpty() || trnamt.IsEmpty()) {
-            stats.skippedErrors++;
-            continue;
-        }
+    for (const auto& ofx_trx : stmt.transactions) {
+        const wxString& fitid = ofx_trx.fitid;
+        const wxString& memo = ofx_trx.memo;
+        const double amount = ofx_trx.amount;
+        // The name is the payee; some institutions provide only a memo.
+        wxString payeeText = ofx_trx.name.empty() ? memo : ofx_trx.name;
+        if (payeeText.empty())
+            payeeText = _("Unknown Payee");
 
         OFXImportResult result;
+        result.account = accountName;
         result.fitid = fitid;
-        result.date = dtposted.Left(8);
-        result.amount = trnamt;
-        result.ofxPayee = memo.IsEmpty() ? "Unknown Payee" : memo;
+        result.date = ofx_trx.date;
+        result.amount = ofx_trx.amount_text;
+        result.ofxPayee = payeeText;
+        result.usedRegex = false;
+        result.imported = false;
         result.matchMode = "None";
         result.matchConfidence = 0.0;
 
-        double amount;
-        if (!trnamt.ToDouble(&amount)) {
-            wxLogError("Invalid amount '%s' in transaction FITID: %s", trnamt, fitid);
+        if (!ofx_trx.amount_ok || ofx_trx.date.empty()) {
+            result.importedPayee = ofx_trx.amount_ok ? "INVALID DATE" : "INVALID AMOUNT";
             stats.skippedErrors++;
             results.push_back(result);
             continue;
         }
 
-        wxDateTime date;
-        if (!date.ParseFormat(dtposted.Left(8), "%Y%m%d")) {
-            wxLogError("Invalid date '%s' in transaction FITID: %s", dtposted, fitid);
-            stats.skippedErrors++;
-            results.push_back(result);
-            continue;
-        }
-        // set time to noon
-        date = mmDate(date).dateTime();
+        wxDateTime date = mmDate(ofx_trx.date).dateTime(); // the time is set to noon
+
+        wxString notes = memo;
+        if (!ofx_trx.check_num.empty())
+            notes += (notes.empty() ? "" : "\n") + wxString::Format(_("Check number: %s"), ofx_trx.check_num);
+        if (!ofx_trx.orig_currency.empty() && ofx_trx.orig_currency != stmt.currency)
+            notes += (notes.empty() ? "" : "\n") + wxString::Format(_("Original currency: %s"), ofx_trx.orig_currency);
 
         TrxData new_trx_d = TrxData();
         new_trx_d.m_datetime   = mmDateTime(date);
-        new_trx_d.m_account_id = account->m_id;
+        new_trx_d.m_account_id = account_id;
         new_trx_d.m_amount     = fabs(amount);
         new_trx_d.m_number     = result.fitid;
-        new_trx_d.m_notes      = memo;
+        new_trx_d.m_notes      = notes;
 
         bool isTransfer = false;
-        // Check for existing transaction in the current account
-        if (TrxModel::instance().find_count(
-            // CHECK: fitid may be empty and TRANSACTIONNUMBER may be NULL
-            TrxCol::WHERE_TRANSACTIONNUMBER(OP_EQ, fitid),
-            TrxCol::WHERE_ACCOUNTID(OP_EQ, account->m_id)
-        ) > 0) {
+        if (IsDuplicate(ofx_trx, account_id)) {
             result.imported      = false;
             result.importedPayee = "DUPLICATE";
             stats.skippedDuplicates++;
@@ -1650,24 +1611,9 @@ bool mmOFXImportDialog::ImportTransactions(wxXmlNode* banktranlist, wxLongLong a
         );
         if (!existing_trx_a.empty()) {
             for (auto& existing_trx_d : existing_trx_a) {
-                // Check if this FITID is already a transfer involving the current account
-                if (existing_trx_d.is_transfer() && (
-                    existing_trx_d.m_account_id == account->m_id ||
-                    existing_trx_d.m_to_account_id_n == account->m_id
-                )) {
-                    result.imported      = false;
-                    result.transType     = "";
-                    result.importedPayee = "DUPLICATE";
-                    result.category      = "";
-                    result.matchMode     = "None";
-                    stats.autoImportedCount++;
-                    wxLogDebug("FITID='%s' already a transfer involving %lld, skipped", fitid, account->m_id);
-                    isTransfer = true;
-                    results.push_back(result);
-                    transactionIndex++;
-                    break;
-                }
-                else if (existing_trx_d.m_account_id != account->m_id) {
+                if (importedIds_.count(existing_trx_d.m_id) > 0 && existing_trx_d.is_transfer())
+                    continue;
+                if (!existing_trx_d.is_deleted() && existing_trx_d.m_account_id != account_id) {
                     // Potential new transfer
                     double existingAmount = existing_trx_d.m_amount;
                     mmDate existingDate = existing_trx_d.m_date();
@@ -1688,14 +1634,14 @@ bool mmOFXImportDialog::ImportTransactions(wxXmlNode* banktranlist, wxLongLong a
                         else {
                             if (existing_trx_d.is_withdrawal() && amount > 0) {
                                 existing_trx_d.m_type = TrxType(TrxType::e_transfer);
-                                existing_trx_d.m_to_account_id_n = account->m_id;
+                                existing_trx_d.m_to_account_id_n = account_id;
                                 existing_trx_d.m_amount = existingAmount;
                                 existing_trx_d.m_to_amount = amount;
                             }
                             else if (existing_trx_d.is_deposit() && amount < 0) {
                                 existing_trx_d.m_type = TrxType(TrxType::e_transfer);
                                 existing_trx_d.m_to_account_id_n = existing_trx_d.m_account_id;
-                                existing_trx_d.m_account_id = account->m_id;
+                                existing_trx_d.m_account_id = account_id;
                                 existing_trx_d.m_amount = fabs(amount);
                                 existing_trx_d.m_to_amount = existingAmount;
                             }
@@ -1717,6 +1663,7 @@ bool mmOFXImportDialog::ImportTransactions(wxXmlNode* banktranlist, wxLongLong a
                             try {
                                 TrxModel::instance().save_trx_n(existing_trx_d);
                                 result.imported = true;
+                                stats.importedTransactions++;
                                 result.transType = "Transfer";
                                 result.importedPayee = AccountModel::instance().get_idN_data_n(existing_trx_d.m_account_id)->m_name;
                                 result.category = "Transfer";
@@ -1753,9 +1700,43 @@ bool mmOFXImportDialog::ImportTransactions(wxXmlNode* banktranlist, wxLongLong a
             bool usedRegex;
             wxString matchRegexPattern;
             wxString payeeName = getPayeeName(
-                memo, usedRegex, result.regexPattern,
+                payeeText, usedRegex, result.regexPattern,
                 matchConfidence, matchMethod, matchRegexPattern
             );
+            if (matchMethod != "Exact" && matchMethod != "Regex" && !memo.empty() && memo != payeeText) {
+                // The merchant may be in the memo, and existing patterns are based on it.
+                double memoConfidence = 0.0;
+                wxString memoMethod, memoPattern, memoRegexPattern;
+                bool memoUsedRegex = false;
+                const wxString memoPayeeName = getPayeeName(
+                    memo, memoUsedRegex, memoPattern,
+                    memoConfidence, memoMethod, memoRegexPattern
+                );
+                if (memoMethod == "Exact" || memoMethod == "Regex") {
+                    payeeName         = memoPayeeName;
+                    usedRegex         = memoUsedRegex;
+                    matchConfidence   = memoConfidence;
+                    matchMethod       = memoMethod;
+                    matchRegexPattern = memoRegexPattern;
+                }
+            }
+
+            const bool accepted = matchMethod == "Exact" || matchMethod == "Regex" || (
+                matchMethod == "Fuzzy" &&
+                useFuzzyMatchingCheckBox_->IsChecked() &&
+                matchConfidence >= minFuzzyConfidence
+            );
+            if (!accepted && autoPayeeCheckBox_->IsChecked()) {
+                // There is no exact match, hence the payee does not exist.
+                PayeeData new_payee_d = PayeeData();
+                new_payee_d.m_name = payeeText;
+                PayeeModel::instance().add_data_n(new_payee_d);
+                stats.newPayeesCreated++;
+                payeeName       = payeeText;
+                matchMethod     = "Exact";
+                matchConfidence = 100.0;
+                usedRegex       = false;
+            }
             result.importedPayee = payeeName;
             result.matchMode = matchMethod;
             result.matchConfidence = matchConfidence;
@@ -1772,12 +1753,12 @@ bool mmOFXImportDialog::ImportTransactions(wxXmlNode* banktranlist, wxLongLong a
             bool promptForConfirmation = false;
             if (!payeeExisted && matchMethod != "Exact")
                 promptForConfirmation = true;
-            else if (matchMethod == "Fuzzy" && (matchConfidence < minFuzzyConfidence || promptFuzzyConfirmationCheckBox_->IsChecked()))
+            else if (matchMethod == "Fuzzy" && (!accepted || promptFuzzyConfirmationCheckBox_->IsChecked()))
                 promptForConfirmation = true;
 
             if (promptForConfirmation) {
                 mmPayeeSelectionDialog payeeDlg(this,
-                    memo, payeeName, fitid, mmDate(date).isoDate(),
+                    payeeText, payeeName, fitid, mmDate(date).isoDate(),
                     wxString::Format("%.2f", amount),
                     new_trx_d.m_type.key(),
                     transactionIndex, newTransactions,
@@ -1859,6 +1840,7 @@ bool mmOFXImportDialog::ImportTransactions(wxXmlNode* banktranlist, wxLongLong a
         if (result.imported) {
             try {
                 TrxModel::instance().save_trx_n(new_trx_d);
+                importedIds_.insert(new_trx_d.m_id);
                 stats.importedTransactions++;
                 wxLogDebug("Imported: FITID='%s', Type='%s', Payee='%s', Mode='%s'",
                     fitid, result.transType, result.importedPayee, result.matchMode
@@ -1876,17 +1858,18 @@ bool mmOFXImportDialog::ImportTransactions(wxXmlNode* banktranlist, wxLongLong a
           transactionIndex++;
     }
 
-    return stats.totalTransactions > 0;
+    return true;
 }
 
 mmOFXImportSummaryDialog::mmOFXImportSummaryDialog(
     wxWindow* parent,
     const std::vector<OFXImportResult>& results,
     const OFXImportStats& stats,
+    const wxArrayString& accountNotes,
     wxLongLong importStartTime
 ) :
     wxDialog(parent, wxID_ANY,
-        _("OFX Import Summary"),
+        _("Import Summary"),
         wxDefaultPosition,
         wxSize(
             wxSystemSettings::GetMetric(wxSYS_SCREEN_X) / 1.75,
@@ -1924,6 +1907,15 @@ mmOFXImportSummaryDialog::mmOFXImportSummaryDialog(
     ));
     mainSizer->Add(statsText, 0, wxALL | wxEXPAND, 10);
 
+    wxString notes = wxJoin(accountNotes, '\n', '\0');
+    if (stats.skippedDuplicates > 0)
+        notes += "\n" + wxString::Format(_("%d skipped because they were already imported"), stats.skippedDuplicates);
+    if (stats.skippedErrors > 0)
+        notes += "\n" + wxString::Format(_("%d skipped because of errors"), stats.skippedErrors);
+    wxStaticText* notesText = new wxStaticText(this, wxID_ANY, "");
+    notesText->SetLabelText(notes);
+    mainSizer->Add(notesText, 0, wxLEFT | wxRIGHT | wxBOTTOM | wxEXPAND, 10);
+
     scrolledWindow = new wxScrolledWindow(this, wxID_ANY,
         wxDefaultPosition, wxDefaultSize,
         wxVSCROLL
@@ -1931,7 +1923,7 @@ mmOFXImportSummaryDialog::mmOFXImportSummaryDialog(
     scrolledWindow->SetScrollRate(0, 10);
 
     wxGrid* grid = new wxGrid(scrolledWindow, wxID_ANY);
-    grid->CreateGrid(0, 9);
+    grid->CreateGrid(0, 10);
     grid->SetColLabelValue(0, _("FITID"));
     grid->SetColLabelValue(1, _("Date"));
     grid->SetColLabelValue(2, _("Amount"));
@@ -1941,6 +1933,7 @@ mmOFXImportSummaryDialog::mmOFXImportSummaryDialog(
     grid->SetColLabelValue(6, _("Match Pattern/Confidence")); // Renamed from "Regex Pattern"
     grid->SetColLabelValue(7, _("Category"));
     grid->SetColLabelValue(8, _("Transaction Type"));
+    grid->SetColLabelValue(9, _("Account"));
 
 /* We can sort results by uncommenting this block, and changing results
    in the below for loop to sortedResults
@@ -1962,17 +1955,8 @@ mmOFXImportSummaryDialog::mmOFXImportSummaryDialog(
     for (const auto& result : results) {
         grid->AppendRows(1);
 
-        wxString dateFormatted = result.date;
-        // Ensure it’s in YYYYMMDD format
-        if (dateFormatted.Len() == 8) {
-            dateFormatted =
-                dateFormatted.Mid(0, 4) + "-" +
-                dateFormatted.Mid(4, 2) + "-" +
-                dateFormatted.Mid(6, 2);
-        }
-
         grid->SetCellValue(row, 0, result.fitid);
-        grid->SetCellValue(row, 1, dateFormatted);
+        grid->SetCellValue(row, 1, result.date);
         grid->SetCellValue(row, 2, result.amount);
         grid->SetCellValue(row, 3, result.ofxPayee);
         grid->SetCellValue(row, 4, result.importedPayee);
@@ -1991,9 +1975,10 @@ mmOFXImportSummaryDialog::mmOFXImportSummaryDialog(
 
         grid->SetCellValue(row, 7, result.category);
         grid->SetCellValue(row, 8, result.transType);
+        grid->SetCellValue(row, 9, result.account);
 
         if (!result.imported) {
-            for (int col = 0; col < 9; col++) {
+            for (int col = 0; col < 10; col++) {
                 grid->SetCellBackgroundColour(row, col, *wxLIGHT_GREY);
             }
         }
