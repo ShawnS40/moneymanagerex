@@ -24,7 +24,6 @@
 
 #include "base/mmUserColor.h"
 #include "util/mmImage.h"
-#include "util/_util.h"
 #include "model/SettingModel.h"
 
 wxBEGIN_EVENT_TABLE(ListBase, wxListCtrl)
@@ -97,7 +96,7 @@ wxString ListBase::buildPage(const wxString &title) const
     text << "<!DOCTYPE html>" << eol
         << "<html>" << eol
         << "<head>" << eol
-        << "<title>" << HTMLEncode(title) << "</title>" << eol
+        << "<title>" << title << "</title>" << eol
         << "<meta charset = 'utf-8'>" << eol
         << "</head>" + eol
         << "<body>" << eol
@@ -112,7 +111,7 @@ wxString ListBase::buildPage(const wxString &title) const
         wxListItem col_item;
         col_item.SetMask(wxLIST_MASK_TEXT);
         GetColumn(col_nr, col_item);
-        text << "<th><i>" << HTMLEncode(col_item.GetText()) << "</i></th>" << eol;
+        text << "<th><i>" << col_item.GetText() << "</i></th>" << eol;
     }
     text << "</tr>" << eol;
 
@@ -120,7 +119,7 @@ wxString ListBase::buildPage(const wxString &title) const
         text << eol << "<tr>" << eol;
         for (int col_vo = 0; col_vo < GetColumnCount(); ++col_vo) {
             int col_nr = getColNr_Vo(col_vo);
-            text << "<td>" << HTMLEncode(wxListCtrl::GetItemText(row_nr, col_nr)) << "</td>" << eol;
+            text << "<td>" << wxListCtrl::GetItemText(row_nr, col_nr) << "</td>" << eol;
         }
         text << "</tr>" << eol;
     }

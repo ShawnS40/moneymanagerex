@@ -509,7 +509,6 @@ void ReportPanel::createControls()
     w_browser->RegisterHandler(wxSharedPtr<wxWebViewHandler>(new wxWebViewFSHandler("memory")));
 #endif
     Bind(wxEVT_WEBVIEW_NEWWINDOW, &ReportPanel::onNewWindow, this, mmID_BROWSER);
-    Bind(wxEVT_WEBVIEW_NAVIGATING, &ReportPanel::onNavigating, this, mmID_BROWSER);
 
     itemBoxSizer2->Add(w_browser, 1, wxGROW | wxALL, 1);
 }
@@ -760,21 +759,6 @@ bool ReportPanel::saveReportText()
 }
 
 // -- event handlers
-
-void ReportPanel::onNavigating(wxWebViewEvent& event)
-{
-    // General reports are written by the user and may refer to other pages
-    if (dynamic_cast<mmGeneralReport*>(m_rb))
-        return;
-
-    // On macOS this event is also sent for links to a new window (see onNewWindow)
-#ifdef __WXMAC__
-    if (event.GetInt() == 0)
-        return;
-#endif
-    if (!isLocalPage(event.GetURL()))
-        event.Veto();
-}
 
 void ReportPanel::onNewWindow(wxWebViewEvent& evt)
 {

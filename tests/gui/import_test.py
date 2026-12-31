@@ -3,7 +3,6 @@
 Usage: python import_test.py <path to mmex.exe> <repository> <output folder>
 Requires pywinauto and Pillow. The database and settings are created from scratch.
 With "--prepare-only", only create them (this works on every platform).
-With "--sample-data", add an account and transactions which are visible on the dashboard.
 """
 
 import pathlib
@@ -40,31 +39,6 @@ def prepare(repo, out):
     ini.commit()
     ini.close()
     return db_path, ini_path
-
-
-def add_sample_data(db_path, ini_path):
-    # Large text, so that it can be recognised in a screenshot of a small screen
-    ini = sqlite3.connect(ini_path)
-    ini.execute("insert into SETTING_V1(SETTINGNAME, SETTINGVALUE) values('HTMLSCALE', '130')")
-    ini.commit()
-    ini.close()
-
-    db = sqlite3.connect(db_path)
-    cad, = db.execute("select CURRENCYID from CURRENCYFORMATS_V1 where CURRENCY_SYMBOL='CAD'").fetchone()
-    db.execute(
-        "insert into ACCOUNTLIST_V1(ACCOUNTID, ACCOUNTNAME, ACCOUNTTYPE, STATUS, INITIALBAL, INITIALDATE,"
-        " FAVORITEACCT, CURRENCYID) values(1, 'Sample <i>One</i> M&M', 'Checking', 'Open', 1000, '2020-01-01',"
-        " 'TRUE', ?)", (cad,))
-    db.execute("insert into PAYEE_V1(PAYEEID, PAYEENAME, ACTIVE) values(1, 'Sample Payee', 1)")
-    category, = db.execute("select min(CATEGID) from CATEGORY_V1").fetchone()
-    for code, amount in (("Deposit", 300), ("Withdrawal", 100)):
-        db.execute(
-            "insert into CHECKINGACCOUNT_V1(ACCOUNTID, TOACCOUNTID, PAYEEID, TRANSCODE, TRANSAMOUNT, STATUS,"
-            " CATEGID, TRANSDATE, FOLLOWUPID, TOTRANSAMOUNT, DELETEDTIME)"
-            " values(1, -1, 1, ?, ?, '', ?, strftime('%Y-%m-%dT00:00:00', 'now', 'localtime'), -1, ?, '')",
-            (code, amount, category, amount))
-    db.commit()
-    db.close()
 
 
 def run(exe, repo, out, db_path, ini_path):
@@ -116,7 +90,6 @@ def run(exe, repo, out, db_path, ini_path):
 
         import_file("bank-two-accounts.qbo")
         import_file("credit-card.qfx")
-        import_file("credit-card-positive.qbo")
         import_file("bank-two-accounts.qbo")  # everything is a duplicate
         shot("end")
     except Exception:
@@ -144,7 +117,6 @@ def check(db_path):
         ("RBC Royal Bank Checking 1111", "Checking", "01234-5551111", "RBC Royal Bank", "CAD", 1000.0, 3),
         ("RBC Royal Bank Savings 2222", "Checking", "01234-5552222", "RBC Royal Bank", "USD", 100.0, 1),
         ("Example Card Co Credit Card 9876", "Credit Card", "4500 0000 0000 9876", "Example Card Co", "CAD", -100.0, 4),
-        ("Example Plus Card Credit Card 5432", "Credit Card", "4500000000005432", "Example Plus Card", "CAD", -200.0, 2),
     ]
     payees = [name for name, in db.execute("select PAYEENAME from PAYEE_V1")]
     assert "CAF\u00c9 M&M" in payees, payees
@@ -155,8 +127,6 @@ if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     exe_path, repo_path, out_path = (pathlib.Path(a).resolve() for a in args)
     paths = prepare(repo_path, out_path)
-    if "--sample-data" in sys.argv:
-        add_sample_data(*paths)
     if "--prepare-only" not in sys.argv:
         run(exe_path, repo_path, out_path, *paths)
         check(paths[0])

@@ -21,7 +21,6 @@
 #include <algorithm>
 #include "util/mmImage.h"
 #include "util/mmDateRange.h"
-#include "util/_util.h"
 
 #include "model/CategoryModel.h"
 #include "model/PrefModel.h"
@@ -284,7 +283,7 @@ wxString CategoryReport::getHTMLText()
 
                     if(group_counter[entry.catID]){
                         hb.startTableRow("toggle' data-row-id='" + row_id + "' data-row-pid='" + row_pid);
-                        hb.addTableCellHtml(wxString::Format(indent + "<a>+&nbsp;%s</a>", HTMLEncode(entry.name)));
+                        hb.addTableCell(wxString::Format(indent + "<a>+&nbsp;%s</a>", entry.name));
                         hb.addEmptyTableCell();
                         hb.addMoneyCell(group_total[entry.categs][entry.catID]);
                         hb.endTableRow();
@@ -294,7 +293,7 @@ wxString CategoryReport::getHTMLText()
                             indent.Append("&nbsp;&nbsp;&nbsp;&nbsp;");
                         }
                         hb.startTableRow("xtoggle' data-row-id='" + row_id + "' data-row-pid='" + (group_counter[entry.catID] ? row_id : row_pid));
-                        hb.addTableCellHtml(wxString::Format(indent +"<a href=\"viewtrans:%lld\" target=\"_blank\">%s</a>", entry.catID, HTMLEncode(entry.name)));
+                        hb.addTableCell(wxString::Format(indent +"<a href=\"viewtrans:%lld\" target=\"_blank\">%s</a>", entry.catID, entry.name));
                         hb.addMoneyCell(entry.amount);
                         hb.addEmptyTableCell();
                         hb.endTableRow();
@@ -496,7 +495,7 @@ wxString mmReportCategoryOverTimePerformance::getHTMLText()
                         hb.addTableHeaderCell(
                             wxGetTranslation(wxDateTime::GetEnglishMonthName(
                                 d.GetMonth(), wxDateTime::Name_Abbr
-                            )) + wxString::Format(" %i", d.GetYear()),
+                            )) + wxString::Format("<br>%i", d.GetYear()),
                             "text-right"
                         );
                     }

@@ -27,7 +27,6 @@ Copyright (C) 2025, 2026 Klaus Wich
 #include "base/_constants.h"
 #include "base/mmDate.h"
 #include "util/mmNavigatorList.h"
-#include "util/_util.h"
 
 #include "model/AssetModel.h"
 #include "model/CategoryModel.h"
@@ -43,20 +42,6 @@ Copyright (C) 2025, 2026 Klaus Wich
 
 #include "pref/DashboardPref.h"
 #include "report/_ReportBase.h"
-
-// Amounts contain the currency symbols, which are user data
-static wxString htmlCurrency(double value, const CurrencyData* currency_n = nullptr)
-{
-    return HTMLEncode(currency_n
-        ? CurrencyModel::instance().toCurrency(value, currency_n)
-        : CurrencyModel::instance().toCurrency(value)
-    );
-}
-
-static wxString htmlAccountCurrency(const AccountData& account_d, double value)
-{
-    return HTMLEncode(AccountModel::instance().value_number_currency(account_d, value));
-}
 
 static const wxString TOP_CATEGS = R"(
 <table class = 'table'>
@@ -143,28 +128,28 @@ const wxString htmlWidgetStocks::getHTMLText()
 
         body += "<tr>";
         body += wxString::Format("<td sorttable_customkey='*%s*'><a href='stock:%lld' oncontextmenu='return false;' target='_blank'>%s</a>%s</td>\n",
-            HTMLEncode(account_d.m_name), account_d.m_id, HTMLEncode(account_d.m_name),
-            HTMLEncodeUrl(account_d.m_website).empty() ? "" : wxString::Format("&nbsp;&nbsp;&nbsp;&nbsp;(<a href='%s' oncontextmenu='return false;' target='_blank'>WWW</a>)",
-                HTMLEncodeUrl(account_d.m_website)
+            account_d.m_name, account_d.m_id, account_d.m_name,
+            account_d.m_website.empty() ? "" : wxString::Format("&nbsp;&nbsp;&nbsp;&nbsp;(<a href='%s' oncontextmenu='return false;' target='_blank'>WWW</a>)",
+                account_d.m_website
             )
         );
         body += wxString::Format("<td class='money' sorttable_customkey='%f'>%s</td>\n",
             inv_bal.first - inv_bal.second,
-            htmlAccountCurrency(
+            AccountModel::instance().value_number_currency(
                 account_d, inv_bal.first - inv_bal.second
             )
         );
         body += wxString::Format("<td class='money' sorttable_customkey='%f'>%s</td>\n",
             inv_bal.first,
-            htmlAccountCurrency(account_d, inv_bal.first)
+            AccountModel::instance().value_number_currency(account_d, inv_bal.first)
         );
         body += wxString::Format("<td class='money' sorttable_customkey='%f'>%s</td>\n",
             cash_bal,
-            htmlAccountCurrency(account_d, cash_bal)
+            AccountModel::instance().value_number_currency(account_d, cash_bal)
         );
         body += wxString::Format("<td colspan='2' class='money' sorttable_customkey='%f'>%s</td>",
             inv_bal.first + cash_bal,
-            htmlAccountCurrency(account_d, inv_bal.first + cash_bal)
+            AccountModel::instance().value_number_currency(account_d, inv_bal.first + cash_bal)
         );
         body += "</tr>";
     }
@@ -173,16 +158,16 @@ const wxString htmlWidgetStocks::getHTMLText()
         output += body;
         output += "</tbody><tfoot><tr class = 'total'><td>" + _t("Total:") + "</td>";
         output += wxString::Format("<td class='money'>%s</td>",
-            htmlCurrency(grand_gain_lost)
+            CurrencyModel::instance().toCurrency(grand_gain_lost)
         );
         output += wxString::Format("<td class='money'>%s</td>",
-            htmlCurrency(grand_market_value)
+            CurrencyModel::instance().toCurrency(grand_market_value)
         );
         output += wxString::Format("<td class='money'>%s</td>",
-            htmlCurrency(grand_cash_balance)
+            CurrencyModel::instance().toCurrency(grand_cash_balance)
         );
         output += wxString::Format("<td colspan='2' class='money'>%s</td></tr></tfoot></table>\n",
-            htmlCurrency(m_total)
+            CurrencyModel::instance().toCurrency(m_total)
         );
         output += "</div>";
     }
@@ -214,14 +199,14 @@ const wxString htmlWidgetTop7Categories::getHTMLText()
         for (const auto& i : topCategoryStats)
         {
             data += "<tr>";
-            data += wxString::Format("<td>%s</td>", (i.first.IsEmpty() ? wxString::FromUTF8Unchecked("…") : HTMLEncode(i.first)));
+            data += wxString::Format("<td>%s</td>", (i.first.IsEmpty() ? wxString::FromUTF8Unchecked("…") : i.first));
             data += wxString::Format("<td class='money' sorttable_customkey='%f'>%s</td>\n"
                 , i.second
-                , htmlCurrency(i.second));
+                , CurrencyModel::instance().toCurrency(i.second));
             data += "</tr>\n";
         }
         const wxString idStr = "TOP_CATEGORIES";
-        output += wxString::Format(TOP_CATEGS, HTMLEncode(m_title), idStr, idStr, idStr, idStr, _t("Category"), _t("Summary"), data);
+        output += wxString::Format(TOP_CATEGS, m_title, idStr, idStr, idStr, idStr, _t("Category"), _t("Summary"), data);
         output += "</div>";
     }
 
@@ -349,7 +334,7 @@ const wxString htmlWidgetBillsAndDeposits::getHTMLText()
             );
 
         const auto* account_n = AccountModel::instance().get_idN_data_n(sched_d.m_account_id);
-        wxString account_name_n = account_n ? HTMLEncode(account_n->m_name) : "";
+        wxString account_name_n = account_n ? account_n->m_name : "";
 
         wxString payee_name_n = "";
         if (sched_d.is_transfer()) {
@@ -357,7 +342,7 @@ const wxString htmlWidgetBillsAndDeposits::getHTMLText()
                 sched_d.m_to_account_id_n
             );
             if (to_account_n)
-                payee_name_n = HTMLEncode(to_account_n->m_name);
+                payee_name_n = to_account_n->m_name;
             payee_name_n += " &larr; " + account_name_n;
         }
         else {
@@ -367,10 +352,10 @@ const wxString htmlWidgetBillsAndDeposits::getHTMLText()
             payee_name_n = account_name_n;
             payee_name_n += (sched_d.is_withdrawal() ? " &rarr; " : " &larr; ");
             if (payee_n)
-                payee_name_n += HTMLEncode(payee_n->m_name);
+                payee_name_n += payee_n->m_name;
         }
         double amount = (sched_d.is_withdrawal() ? -sched_d.m_amount : sched_d.m_amount);
-        wxString notes = sched_d.m_notes;
+        wxString notes = HTMLEncode(sched_d.m_notes);
         sched_info_a.push_back(std::make_tuple(
             pay_days, payee_name_n, description, amount, account_n, notes
         ));
@@ -412,10 +397,10 @@ const wxString htmlWidgetBillsAndDeposits::getHTMLText()
             if (notes.Length() > 150)
                 notes = notes.Left(150) + wxString::FromUTF8Unchecked("…");
             if (!notes.IsEmpty())
-                output += wxString::Format("<br><i>%s</i>", HTMLEncode(notes));
+                output += wxString::Format("<br><i>%s</i>", notes);
             output += "</td>";
             output += wxString::Format("<td class='money'>%s</td>\n",
-                htmlAccountCurrency(
+                AccountModel::instance().value_number_currency(
                     *account_n, amount
                 )
             );
@@ -478,15 +463,15 @@ const wxString htmlWidgetIncomeVsExpenses::getHTMLText()
     json_writer.Key("3");
     json_writer.String(_t("Income").utf8_str());
     json_writer.Key("4");
-    json_writer.String(htmlCurrency(tIncome).utf8_str());
+    json_writer.String(CurrencyModel::instance().toCurrency(tIncome).utf8_str());
     json_writer.Key("5");
     json_writer.String(_t("Expenses").utf8_str());
     json_writer.Key("6");
-    json_writer.String(htmlCurrency(tExpenses).utf8_str());
+    json_writer.String(CurrencyModel::instance().toCurrency(tExpenses).utf8_str());
     json_writer.Key("7");
     json_writer.String(_t("Difference:").utf8_str());
     json_writer.Key("8");
-    json_writer.String(htmlCurrency(tIncome - tExpenses).utf8_str());
+    json_writer.String(CurrencyModel::instance().toCurrency(tIncome - tExpenses).utf8_str());
     json_writer.Key("9");
     json_writer.String(_t("Income/Expenses").utf8_str());
     json_writer.Key("10");
@@ -589,18 +574,18 @@ const wxString htmlWidgetGrandTotals::getHTMLText(double tBalance, double tRecon
 
     output += wxString::Format("<th>%s: <span class='money'>%s</span></th>"
                                         , ( PrefModel::instance().getShowReconciledInHomePage() ? _t("Reconciled") : _t("Accounts"))
-                                        , htmlCurrency(tReconciled));
+                                        , CurrencyModel::instance().toCurrency(tReconciled));
     if (mmNavigatorList::instance().isAssetAccountActive()) {
         output +=  wxString::Format("<th>%s: <span class='money'>%s</span></th>"
                                             , _t("Assets")
-                                            , htmlCurrency(tAssets));
+                                            , CurrencyModel::instance().toCurrency(tAssets));
     }
     output +=  wxString::Format("<th>%s: <span class='money'>%s</span></th>"
                                         , _t("Stock")
-                                        , htmlCurrency(tStocks));
+                                        , CurrencyModel::instance().toCurrency(tStocks));
     output += wxString::Format("<th>%s: <span class='money'>%s</span></th>"
                                         , _t("Balance")
-                                        , htmlCurrency(tBalance));
+                                        , CurrencyModel::instance().toCurrency(tBalance));
 
     return output;
 }
@@ -640,18 +625,18 @@ const wxString htmlWidgetAssets::getHTMLText()
     auto renderRow = [](const wxString& name, double initial, double current, double cash) -> wxString {
         wxString row;
         row << "<tr>";
-        row << wxString::Format("<td sorttable_customkey='*%s*'>%s</td>\n", HTMLEncode(name), HTMLEncode(name));
+        row << wxString::Format("<td sorttable_customkey='*%s*'>%s</td>\n", name, name);
         row << wxString::Format("<td class='money' sorttable_customkey='%.2f'>%s</td>\n",
-            initial, htmlCurrency(initial)
+            initial, CurrencyModel::instance().toCurrency(initial)
         );
         row << wxString::Format("<td class='money' sorttable_customkey='%.2f'>%s</td>\n",
-            current, htmlCurrency(current)
+            current, CurrencyModel::instance().toCurrency(current)
         );
         row << wxString::Format("<td class='money' sorttable_customkey='%.2f'>%s</td>\n",
-            cash, htmlCurrency(cash)
+            cash, CurrencyModel::instance().toCurrency(cash)
         );
         row << wxString::Format("<td colspan='2' class='money' sorttable_customkey='%.2f'>%s</td>\n",
-            current + cash, htmlCurrency(current + cash)
+            current + cash, CurrencyModel::instance().toCurrency(current + cash)
         );
         row << "</tr>\n";
         return row;
@@ -689,11 +674,11 @@ const wxString htmlWidgetAssets::getHTMLText()
     }
 
     output << "<tfoot><tr class='total'><td>" << _t("Total:") << "</td>\n"
-           << wxString::Format("<td class='money'>%s</td>\n", htmlCurrency(initialTotal))
-           << wxString::Format("<td class='money'>%s</td>\n", htmlCurrency(currentTotal))
-           << wxString::Format("<td class='money'>%s</td>\n", htmlCurrency(cashTotal))
+           << wxString::Format("<td class='money'>%s</td>\n", CurrencyModel::instance().toCurrency(initialTotal))
+           << wxString::Format("<td class='money'>%s</td>\n", CurrencyModel::instance().toCurrency(currentTotal))
+           << wxString::Format("<td class='money'>%s</td>\n", CurrencyModel::instance().toCurrency(cashTotal))
            << wxString::Format("<td colspan='2' class='money'>%s</td></tr></tfoot></table>\n",
-                               htmlCurrency(currentTotal + cashTotal))
+                               CurrencyModel::instance().toCurrency(currentTotal + cashTotal))
            << "</div>";
 
     return output;
@@ -802,18 +787,18 @@ const wxString htmlWidgetAccounts::displayAccounts(
         ) {
             body += "<tr>";
             body += wxString::Format(R"(<td sorttable_customkey="*%s*" nowrap><a href="acct:%lld" oncontextmenu="return false;" target="_blank">%s</a>%s</td>)",
-                HTMLEncode(account_d.m_name), account_d.m_id, HTMLEncode(account_d.m_name),
-                HTMLEncodeUrl(account_d.m_website).empty() ? "" : wxString::Format(R"(&nbsp;&nbsp;&nbsp;&nbsp;(<a href="%s" oncontextmenu="return false;" target="_blank">WWW</a>))",
-                    HTMLEncodeUrl(account_d.m_website)
+                account_d.m_name, account_d.m_id, account_d.m_name,
+                account_d.m_website.empty() ? "" : wxString::Format(R"(&nbsp;&nbsp;&nbsp;&nbsp;(<a href="%s" oncontextmenu="return false;" target="_blank">WWW</a>))",
+                    account_d.m_website
                 )
             );
             if (showReconciled) {
                 body += wxString::Format("\n<td class='money' sorttable_customkey='%f' nowrap>%s</td>\n",
                     reconciledBal,
-                    htmlCurrency(reconciledBal, currency_p)
+                    CurrencyModel::instance().toCurrency(reconciledBal, currency_p)
                 );
             }
-            body += wxString::Format("<td class='money' sorttable_customkey='%f' colspan='2' nowrap>%s</td>\n", bal, htmlCurrency(bal, currency_p));
+            body += wxString::Format("<td class='money' sorttable_customkey='%f' colspan='2' nowrap>%s</td>\n", bal, CurrencyModel::instance().toCurrency(bal, currency_p));
             body += "</tr>\n";
         }
     }
@@ -821,9 +806,9 @@ const wxString htmlWidgetAccounts::displayAccounts(
     output += "</tbody><tfoot><tr class ='total'><td>" + _t("Total:") + "</td>\n";
 
     if (showReconciled) {
-        output += "<td class='money'>" + htmlCurrency(tabReconciled) + "</td>\n";
+        output += "<td class='money'>" + CurrencyModel::instance().toCurrency(tabReconciled) + "</td>\n";
     }
-    output += "<td class='money' colspan='2'>" + htmlCurrency(tabBalance) + "</td></tr></tfoot></table>\n";
+    output += "<td class='money' colspan='2'>" + CurrencyModel::instance().toCurrency(tabBalance) + "</td></tr></tfoot></table>\n";
     if (body.empty()) output.clear();
 
     tBalance += tabBalance;
@@ -896,7 +881,7 @@ const wxString htmlWidgetCurrency::getHtmlText()
     loop_t contents;
     for (const auto& i : usedRates) {
         row_t r;
-        r(L"CURRENCY_SYMBOL") = HTMLEncode(i.first);
+        r(L"CURRENCY_SYMBOL") = i.first;
         wxString row;
         for (const auto& j : usedRates) {
             double value = j.second / i.second;
@@ -905,7 +890,7 @@ const wxString htmlWidgetCurrency::getHtmlText()
                 , j.first == i.first ? "" : CurrencyModel::instance().toString(value, nullptr, 4)
             );
         }
-        header += wxString::Format("<th class='text-center'>%s</th>", HTMLEncode(i.first));
+        header += wxString::Format("<th class='text-center'>%s</th>", i.first);
         r(L"CONVERSION_RATE") = row;
 
         contents += r;

@@ -31,7 +31,6 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 #include <climits>
-#include <cmath>
 
 #include "model/AccountModel.h"
 #include "model/CategoryModel.h"
@@ -1120,7 +1119,6 @@ bool mmOFXImportDialog::LoadFile(const wxString& filePath)
 void mmOFXImportDialog::ShowStatements()
 {
     accountChoices_.clear();
-    owedChecks_.clear();
     wxSizer* sizer = statementsPanel_->GetSizer();
     sizer->Clear(true);
 
@@ -1145,7 +1143,7 @@ void mmOFXImportDialog::ShowStatements()
         text += "\n" + wxString::Format(_("%zu transactions"), stmt.transactions.size());
         if (!stmt.start_date.empty() && !stmt.end_date.empty())
             text += wxString::Format(_(", %1$s to %2$s"), stmt.start_date, stmt.end_date);
-        if (stmt.has_balance && !stmt.has_uncertain_sign())
+        if (stmt.has_balance)
             text += wxString::Format(_(", balance %.2f"), stmt.balance);
         if (stmt.kind == OFXStatement::INVESTMENT)
             text += "\n" + _("Only cash transactions can be imported from an investment account, not trades.");
@@ -1175,17 +1173,6 @@ void mmOFXImportDialog::ShowStatements()
         }
         sizer->Add(choice, 0, wxALL | wxEXPAND, 5);
         accountChoices_.push_back(choice);
-
-        wxCheckBox* owed_check = nullptr;
-        if (stmt.has_uncertain_sign()) {
-            owed_check = new wxCheckBox(statementsPanel_, wxID_ANY, wxString::Format(
-                _("The balance of %.2f is money owed (clear this if the card has a credit)"),
-                std::fabs(stmt.balance)
-            ));
-            owed_check->SetValue(stmt.balance_owed);
-            sizer->Add(owed_check, 0, wxLEFT | wxRIGHT | wxBOTTOM, 5);
-        }
-        owedChecks_.push_back(owed_check);
     }
 
     SetMinSize(wxDefaultSize);
@@ -1355,8 +1342,6 @@ void mmOFXImportDialog::OnImport(wxCommandEvent& /*event*/)
     wxArrayString accountNotes;
 
     for (size_t i = 0; i < statements_.size(); ++i) {
-        if (owedChecks_[i])
-            statements_[i].balance_owed = owedChecks_[i]->GetValue();
         const OFXStatement& stmt = statements_[i];
         if (account_ids[i] == 0)
             continue;
@@ -1386,7 +1371,7 @@ void mmOFXImportDialog::OnImport(wxCommandEvent& /*event*/)
             const wxString date = stmt.balance_date.empty() ? mmDate::today().isoDate() : stmt.balance_date;
             note += "\n    " + wxString::Format(
                 _("Balance on %1$s: %2$.2f at the institution, %3$.2f here"),
-                date, stmt.signed_balance(),
+                date, stmt.balance,
                 AccountModel::instance().get_data_balance_to_date(*account_n, mmDate(date))
             );
         }

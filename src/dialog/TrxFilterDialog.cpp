@@ -1783,7 +1783,7 @@ void TrxFilterDialog::mmGetDescription(mmHTMLBuilder& hb)
                     temp += (temp.empty() ? "" : ", ") + (mmGetAccountsID().empty() ? _t("Transfer") : _t("Transfer Out"));
                 value = temp;
             }
-            buffer += wxString::Format("<kbd><samp><b>%s:</b> %s</samp></kbd>\n", HTMLEncode(name), HTMLEncode(wxGetTranslation(value)));
+            buffer += wxString::Format("<kbd><samp><b>%s:</b> %s</samp></kbd>\n", name, wxGetTranslation(value));
             break;
         }
         case kNumberType:
@@ -1794,7 +1794,7 @@ void TrxFilterDialog::mmGetDescription(mmHTMLBuilder& hb)
                 temp = wxString::Format("%i", static_cast<int>(d));
             else
                 temp = wxString::Format("%.2f", d);
-            buffer += wxString::Format("<kbd><samp><b>%s:</b> %s</samp></kbd>\n", HTMLEncode(name), HTMLEncode(temp));
+            buffer += wxString::Format("<kbd><samp><b>%s:</b> %s</samp></kbd>\n", name, temp);
             break;
         }
         case kArrayType:
@@ -1830,7 +1830,7 @@ void TrxFilterDialog::mmGetDescription(mmHTMLBuilder& hb)
                         temp += (temp.empty() ? "" : ", ") + wxString::FromUTF8(a.GetString());
                 }
             }
-            buffer += wxString::Format("<kbd><samp><b>%s:</b> %s</samp></kbd>\n", HTMLEncode(name), HTMLEncode(temp));
+            buffer += wxString::Format("<kbd><samp><b>%s:</b> %s</samp></kbd>\n", name, temp);
             break;
         }
         default:

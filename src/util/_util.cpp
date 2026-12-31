@@ -268,58 +268,6 @@ wxString HTMLEncode(const wxString& input)
     return output;
 }
 
-wxString HTMLEncodeUrl(const wxString& input)
-{
-    // Browsers ignore control characters and spaces around and inside of the scheme
-    wxString url;
-    for (const wxUniChar& c : input) {
-        if (c.GetValue() > 0x20 && c.GetValue() != 0x7F)
-            url.Append(c);
-    }
-
-    // An address without scheme (e.g., www.example.com:8080/page) is accepted
-    static const wxRegEx scheme(R"(^[A-Za-z][A-Za-z0-9+-]*:)");
-    static const wxRegEx web_scheme(R"(^https?://)", wxRE_ICASE);
-    if (scheme.Matches(url) && !web_scheme.Matches(url))
-        return "";
-
-    return HTMLEncode(url);
-}
-
-wxString JSEncode(const wxString& input)
-{
-    wxString output;
-    for (const wxUniChar& c : input) {
-        switch (c.GetValue()) {
-        case '\\': output.Append("\\\\");    break;
-        case '\'': output.Append("\\'");     break;
-        case '\"': output.Append("\\\"");    break;
-        case '`':  output.Append("\\`");     break;
-        // ApexCharts shows the same text both as HTML (legend, tooltip) and as plain text (axis),
-        // hence use similar characters which are never part of a tag.
-        case '<':  output.Append(wxUniChar(0x2039)); break;
-        case '>':  output.Append(wxUniChar(0x203A)); break;
-        case '\n': case '\r': case 0x2028: case 0x2029:
-            output.Append(" ");
-            break;
-        default:   output.Append(c);        break;
-        }
-    }
-    return output;
-}
-
-bool isLocalPage(const wxString& url)
-{
-    // wxWebViewEdge maps "memory:" to a virtual host
-    for (const char* prefix : {
-        "memory:", "file:", "about:", "https://memory.wxsite/", "http://memory.wxsite/"
-    }) {
-        if (url.Lower().StartsWith(prefix))
-            return true;
-    }
-    return false;
-}
-
 void correctEmptyFileExt(const wxString& ext, wxString & fileName)
 {
     wxFileName tempFileName(fileName);

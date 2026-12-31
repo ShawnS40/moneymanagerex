@@ -238,20 +238,6 @@ bool ReportModel::sql_result_as_json(
     return true;
 }
 
-// The values of a query are inserted into the template as they are, either into HTML or into
-// a string of a script. Hence names, notes, etc. must not contain characters with a special
-// meaning there. An ampersand is harmless, and it is kept because charts show it as it is.
-static wxString encodeReportValue(const wxString& value)
-{
-    wxString output = value;
-    output.Replace("<", "&lt;");
-    output.Replace(">", "&gt;");
-    output.Replace("\"", "&quot;");
-    output.Replace("'", "&#39;");
-    output.Replace("\\", "&#92;");
-    return output;
-}
-
 // Execute sql query, execute lua content, and create html output into out.
 // Return 0 on success, or a non-zero error code.
 int ReportModel::generate_html(const Data& report_d, wxString& out)
@@ -330,7 +316,7 @@ int ReportModel::generate_html(const Data& report_d, wxString& out)
         ReportRecord rec;
         for (int i = 0; i < column_c; ++i) {
             const wxString column_name = q.GetColumnName(i);
-            rec[column_name.ToStdWstring()] = encodeReportValue(q.GetAsString(i));
+            rec[column_name.ToStdWstring()] = q.GetAsString(i);
         }
 
         if (lua_status && !skip_lua) {

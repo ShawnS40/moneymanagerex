@@ -103,12 +103,6 @@ bool getNewsRSS(std::vector<WebsiteNews>& websiteNews_a);
 
 // escape HTML characters
 wxString HTMLEncode(const wxString& input);
-// prepare the value of an href attribute (only web addresses are kept)
-wxString HTMLEncodeUrl(const wxString& input);
-// prepare plain text for a quoted JavaScript string inside of an HTML page
-wxString JSEncode(const wxString& input);
-// true if the address belongs to a page (or a part of a page) created by the application
-bool isLocalPage(const wxString& url);
 
 const wxString inQuotes(const wxString& label, const wxString& delimiter);
 wxString removeQuotes(wxString s);

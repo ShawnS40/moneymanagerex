@@ -89,7 +89,6 @@ namespace tags
     static const wxString HTML = R"(<!DOCTYPE html>
 <html><head>
 <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' memory: file: 'unsafe-inline'; style-src 'self' memory: file: 'unsafe-inline'; img-src 'self' memory: file: data: blob:; font-src 'self' memory: file: data:; base-uri 'none'; form-action 'none'">
 <title>%s - Report</title>
 <link href = 'memory:master.css' rel = 'stylesheet'>
 <script>
@@ -217,7 +216,7 @@ void mmHTMLBuilder::addReportHeader(const wxString& name, int startDay, bool fut
 
 void mmHTMLBuilder::displayDateHeading(const wxString& header)
 {
-    wxString t = wxString::Format(tags::HEADER, 4, HTMLEncode(header), 4);
+    wxString t = wxString::Format(tags::HEADER, 4, header, 4);
     this->html_.Replace("<TMPL_VAR DATE_HEADING>", t);
 }
 
@@ -264,12 +263,12 @@ void mmHTMLBuilder::displayDateHeading(const mmDateRange2& date_range)
 
 void mmHTMLBuilder::displayFooter(const wxString& footer)
 {
-    this->html_.Replace("<TMPL_VAR FOOTER>", HTMLEncode(footer));
+    this->html_.Replace("<TMPL_VAR FOOTER>", footer);
 }
 
 void mmHTMLBuilder::addHeader(int level, const wxString& header)
 {
-    html_ += wxString::Format(tags::HEADER, level, HTMLEncode(header), level);
+    html_ += wxString::Format(tags::HEADER, level, header, level);
 }
 
 void mmHTMLBuilder::addReportCurrency()
@@ -329,7 +328,7 @@ void mmHTMLBuilder::addTotalRow(const wxString& caption
 {
     this->startTotalTableRow();
     html_ += wxString::Format(tags::TABLE_CELL_SPAN, cols - 1);
-    html_ += HTMLEncode(caption);
+    html_ += caption;
     this->endTableCell();
     this->addMoneyCell(value);
     this->endTableRow();
@@ -340,13 +339,13 @@ void mmHTMLBuilder::addTotalRow(const wxString& caption, int cols
 {
     this->startTotalTableRow();
     html_ += wxString::Format(tags::TABLE_CELL_SPAN, cols - static_cast<int>(data.size()));
-    html_ += HTMLEncode(caption);
+    html_ += caption;
 
     for (unsigned long idx = 0; idx < data.size(); idx++)
     {
         this->endTableCell();
         html_ += tags::MONEY_CELL;
-        html_ += HTMLEncode(data[idx]);
+        html_ += data[idx];
     }
     this->endTableCell();
     this->endTableRow();
@@ -374,10 +373,10 @@ void mmHTMLBuilder::addTableHeaderCell(const wxString& value, const wxString& cs
 {
     html_ += wxString::Format(tags::TABLE_HEADER //TABLE_HEADER = "<th%s>";
         , wxString::Format("%s%s"
-            , css_class.empty() ? "" : wxString::Format(" class='%s'", HTMLEncode(css_class))
+            , css_class.empty() ? "" : wxString::Format(" class='%s'", css_class)
             , cols > 1 ? wxString::Format(" colspan='%i'", cols) : "")
     );
-    html_ += HTMLEncode(value);
+    html_ += value;
     html_ += tags::TABLE_HEADER_END;
 }
 
@@ -389,7 +388,7 @@ void mmHTMLBuilder::addCurrencyCell(
 ) {
     if (precision == -1)
         precision = currency_n->precision();
-    wxString s = HTMLEncode(CurrencyModel::instance().toCurrency(amount, currency_n, precision));
+    wxString s = CurrencyModel::instance().toCurrency(amount, currency_n, precision);
     if (isVoid)
         s = wxString::Format("<s>%s</s>", s);
     const wxString f = wxString::Format(" class='money' sorttable_customkey = '%f' nowrap", amount);
@@ -419,14 +418,9 @@ void mmHTMLBuilder::addTableCellDate(const wxString& iso_date)
 
 void mmHTMLBuilder::addTableCell(const wxString& value, bool numeric, bool center)
 {
-    addTableCellHtml(HTMLEncode(value), numeric, center);
-}
-
-void mmHTMLBuilder::addTableCellHtml(const wxString& html, bool numeric, bool center)
-{
     const wxString align = (center ? " class='text-center'" : (numeric ? " class='text-right' nowrap" : " class='text-left'"));
     html_ += wxString::Format(tags::TABLE_CELL, align);
-    html_ += html;
+    html_ += value;
     this->endTableCell();
 }
 
@@ -459,12 +453,12 @@ const wxString mmHTMLBuilder::getFormattedLink(const wxString& color, const wxSt
     if (color.IsEmpty())
     {
         // Use the standard link format
-        return wxString::Format(tags::TABLE_CELL_LINK, HTMLEncode(href_value), HTMLEncode(a_value));
+        return wxString::Format(tags::TABLE_CELL_LINK, href_value, a_value);
     }
     else
     {
         // Use the color link format
-        return wxString::Format(tags::TABLE_CELL_LINK_COLOR, color, HTMLEncode(href_value), HTMLEncode(a_value));
+        return wxString::Format(tags::TABLE_CELL_LINK_COLOR, color, href_value, a_value);
     }
 }
 
@@ -495,7 +489,7 @@ void mmHTMLBuilder::addTableCellMonth(int month, int year)
 void mmHTMLBuilder::addTableCellLink(const wxString& href
     , const wxString& value, bool numeric, bool center)
 {
-    addTableCellHtml(wxString::Format(tags::TABLE_CELL_LINK, HTMLEncode(href), HTMLEncode(value)), numeric, center);
+    addTableCell(wxString::Format(tags::TABLE_CELL_LINK, href, value), numeric, center);
 }
 
 void mmHTMLBuilder::addTableRow(const wxString& label, double data)
@@ -672,7 +666,7 @@ void mmHTMLBuilder::addChart(const GraphData& gd)
                        gd.type == GraphData::STACKEDBARLINE) ? "stacked: true," : ""
                     , mmImage::themeMetaString(mmImage::COLOR_REPORT_FORECOLOR)
                     , chartWidth);
-    htmlChart += wxString::Format(", title: { text: '%s'}", JSEncode(gd.title));
+    htmlChart += wxString::Format(", title: { text: '%s'}", gd.title);
 
     wxString locale = InfoModel::instance().getString("LOCALE", "");
 
@@ -740,7 +734,9 @@ void mmHTMLBuilder::addChart(const GraphData& gd)
     first = true;
     for (const auto& entry : gd.labels)
     {
-        categories += wxString::Format("%s'%s'", first ? "":",", JSEncode(entry));
+        wxString label = entry;
+        label.Replace("'","\\'"); // Need to escape the quotes!
+        categories += wxString::Format("%s'%s'", first ? "":",", label);
         first = false;
     }
 
@@ -789,7 +785,7 @@ void mmHTMLBuilder::addChart(const GraphData& gd)
         {
             const wxString typeString = (gd.type == GraphData::BARLINE || gd.type == GraphData::STACKEDBARLINE)
                                 ? wxString::Format("type: '%s',", entry.type) : "";
-            seriesList += wxString::Format("%s{ name: '%s', %s data: [%s] }", firstList ? "":",", JSEncode(entry.name), typeString, seriesEntries);
+            seriesList += wxString::Format("%s{ name: '%s', %s data: [%s] }", firstList ? "":",", entry.name, typeString, seriesEntries);
         }
         firstList = false;
     }

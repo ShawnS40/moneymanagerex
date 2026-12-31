@@ -108,12 +108,7 @@ jobs:
           otool -L dmg/*.app/Contents/MacOS/mmex
           if otool -L dmg/*.app/Contents/MacOS/mmex | grep -E '/usr/local|/opt/homebrew'; then exit 1; fi
           ln -s /Applications dmg/Applications
-          # The system may still scan the new files, which makes hdiutil fail with "Resource busy".
-          for i in 1 2 3 4 5; do
-            if hdiutil create -ov -volname "Money Manager Ex" -srcfolder dmg -format UDZO MoneyManagerEx-QBO-QFX.dmg; then break; fi
-            test $i -lt 5
-            sleep 10
-          done
+          hdiutil create -volname "Money Manager Ex" -srcfolder dmg -format UDZO MoneyManagerEx-QBO-QFX.dmg
 
       - uses: actions/upload-artifact@v4
         with:
@@ -123,7 +118,7 @@ jobs:
 
       - name: Test that the app starts from the disk image
         run: |
-          python3 tests/gui/import_test.py none . gui-test --prepare-only --sample-data
+          python3 tests/gui/import_test.py none . gui-test --prepare-only
           hdiutil attach MoneyManagerEx-QBO-QFX.dmg -mountpoint /tmp/mmex-dmg -nobrowse
           /tmp/mmex-dmg/*.app/Contents/MacOS/mmex -s -i "$PWD/gui-test/mmexini.db3" "$PWD/gui-test/test.mmb" &
           pid=$!
@@ -131,13 +126,6 @@ jobs:
           screencapture -x gui-test/start.png || true
           kill -0 $pid
           kill $pid
-          # The dashboard shows names as they are, and its chart is drawn.
-          # The screen of the Intel machines has a low resolution, enlarge it for the text recognition.
-          sips --resampleWidth 5120 gui-test/start.png --out gui-test/large.png
-          swift tests/gui/ocr.swift gui-test/large.png | tee gui-test/start.txt
-          grep -F '<i>' gui-test/start.txt
-          # legend or axis of the chart
-          grep -E 'Income[^a-z]+Expenses|^(80|160|240|320)$' gui-test/start.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
