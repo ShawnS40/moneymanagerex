@@ -42,7 +42,13 @@ def prepare(repo, out):
     return db_path, ini_path
 
 
-def add_sample_data(db_path):
+def add_sample_data(db_path, ini_path):
+    # Large text, so that it can be recognised in a screenshot of a small screen
+    ini = sqlite3.connect(ini_path)
+    ini.execute("insert into SETTING_V1(SETTINGNAME, SETTINGVALUE) values('HTMLSCALE', '130')")
+    ini.commit()
+    ini.close()
+
     db = sqlite3.connect(db_path)
     cad, = db.execute("select CURRENCYID from CURRENCYFORMATS_V1 where CURRENCY_SYMBOL='CAD'").fetchone()
     db.execute(
@@ -148,7 +154,7 @@ if __name__ == "__main__":
     exe_path, repo_path, out_path = (pathlib.Path(a).resolve() for a in args)
     paths = prepare(repo_path, out_path)
     if "--sample-data" in sys.argv:
-        add_sample_data(paths[0])
+        add_sample_data(*paths)
     if "--prepare-only" not in sys.argv:
         run(exe_path, repo_path, out_path, *paths)
         check(paths[0])

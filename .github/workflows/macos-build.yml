@@ -136,7 +136,8 @@ jobs:
           sips --resampleWidth 5120 gui-test/start.png --out gui-test/large.png
           swift tests/gui/ocr.swift gui-test/large.png | tee gui-test/start.txt
           grep -F '<i>' gui-test/start.txt
-          test "$(grep -c 'Expenses' gui-test/start.txt)" -ge 2
+          # legend or axis of the chart
+          grep -E 'Income +Expenses|^(80|160|240|320)$' gui-test/start.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
