@@ -106,7 +106,7 @@ jobs:
           lipo -info dmg/*.app/Contents/MacOS/*
           # Libraries of Homebrew do not exist on the Mac of the user.
           otool -L dmg/*.app/Contents/MacOS/mmex
-          ! otool -L dmg/*.app/Contents/MacOS/mmex | grep -E '/usr/local|/opt/homebrew'
+          if otool -L dmg/*.app/Contents/MacOS/mmex | grep -E '/usr/local|/opt/homebrew'; then exit 1; fi
           ln -s /Applications dmg/Applications
           hdiutil create -volname "Money Manager Ex" -srcfolder dmg -format UDZO MoneyManagerEx-QBO-QFX.dmg
 
