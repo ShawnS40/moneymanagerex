@@ -116,6 +116,7 @@ def run(exe, repo, out, db_path, ini_path):
 
         import_file("bank-two-accounts.qbo")
         import_file("credit-card.qfx")
+        import_file("credit-card-positive.qbo")
         import_file("bank-two-accounts.qbo")  # everything is a duplicate
         shot("end")
     except Exception:
@@ -143,6 +144,7 @@ def check(db_path):
         ("RBC Royal Bank Checking 1111", "Checking", "01234-5551111", "RBC Royal Bank", "CAD", 1000.0, 3),
         ("RBC Royal Bank Savings 2222", "Checking", "01234-5552222", "RBC Royal Bank", "USD", 100.0, 1),
         ("Example Card Co Credit Card 9876", "Credit Card", "4500 0000 0000 9876", "Example Card Co", "CAD", -100.0, 4),
+        ("Example Plus Card Credit Card 5432", "Credit Card", "4500000000005432", "Example Plus Card", "CAD", -200.0, 2),
     ]
     payees = [name for name, in db.execute("select PAYEENAME from PAYEE_V1")]
     assert "CAF\u00c9 M&M" in payees, payees
