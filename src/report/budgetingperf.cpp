@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 #include <string>
 #include "base/_defs.h"
 #include "util/mmDateRange.h"
+#include "util/_util.h"
 #include "model/BudgetPeriodModel.h"
 #include "model/BudgetModel.h"
 #include "model/CategoryModel.h"
@@ -139,9 +140,9 @@ wxString mmReportBudgetingPerformance::getHTMLText()
                     hb.addEmptyTableCell();
                     for (int yidx = 0; yidx < 12; yidx++)
                     {
-                        hb.addTableCell(_t("Est.") + "<BR>" + _t("Act."), false, false);
+                        hb.addTableCellHtml(_t("Est.") + "<BR>" + _t("Act."), false, false);
                     }
-                    hb.addTableCell(_t("Est.") + "<BR>" + _t("Act."), false, false);
+                    hb.addTableCellHtml(_t("Est.") + "<BR>" + _t("Act."), false, false);
                     hb.addTableCell("%", false, false);
                 }
                 hb.endTableRow();
@@ -179,7 +180,7 @@ wxString mmReportBudgetingPerformance::getHTMLText()
                     hb.startTableCell(" style='vertical-align:middle;'");
                     hb.addText(wxString::Format(formattedNames[catID] + "<a href=\"viewtrans:%lld\" target=\"_blank\">%s</a>"
                         , catID
-                        , category.m_name));
+                        , HTMLEncode(category.m_name)));
                     hb.endTableCell();
                     for (const auto& stat : categoryStats[catID])
                     {
@@ -261,7 +262,7 @@ wxString mmReportBudgetingPerformance::getHTMLText()
                                 hb.startTableCell(" style='vertical-align:middle;'");
                                 hb.addText(wxString::Format(formattedNames[id] + "<a href=\"viewtrans:%lld:-2\" target=\"_blank\">%s</a>"
                                     , id
-                                    , totals_stack.back().m_name));
+                                    , HTMLEncode(totals_stack.back().m_name)));
                                 hb.endTableCell();
                                 // monthly totals
                                 for (int m = 0; m < 12; m++)
@@ -306,7 +307,7 @@ wxString mmReportBudgetingPerformance::getHTMLText()
                         hb.startTableCell(" style='vertical-align:middle;'");
                         hb.addText(wxString::Format(formattedNames[id] + "<a href=\"viewtrans:%lld:-2\" target=\"_blank\">%s</a>"
                             , id
-                            , totals_stack.back().m_name));
+                            , HTMLEncode(totals_stack.back().m_name)));
                         hb.endTableCell();
                         // monthly totals
                         for (int m = 0; m < 12; m++)
@@ -343,7 +344,7 @@ wxString mmReportBudgetingPerformance::getHTMLText()
                 {
                     hb.startTotalTableRow();
 
-                    hb.addTableCell(wxString::Format("%s<br>%s<br>%s"
+                    hb.addTableCellHtml(wxString::Format("%s<br>%s<br>%s"
                         ,_t("Estimated:")
                         ,_t("Actual:")
                         ,_t("Difference: ")));

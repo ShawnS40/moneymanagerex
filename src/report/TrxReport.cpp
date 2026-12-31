@@ -80,7 +80,7 @@ void TrxReport::UDFCFormatHelper(FieldTypeN type, int64 ref, wxString data, doub
     else if (ref != -1) {
         if (type.id_n() == FieldTypeN::e_boolean && !data.empty()) {
             bool v = wxString("TRUE|true|1").Contains(data);
-            hb.addTableCell(v ? "&check;" : "&cross;", false, true);
+            hb.addTableCellHtml(v ? "&check;" : "&cross;", false, true);
         }
         else {
             hb.addTableCell(type.id_n() == FieldTypeN::e_date && !data.empty()
@@ -388,7 +388,7 @@ table {
 
                 // Notes
                 if (showColumnById(TrxFilterDialog::COL_NOTES))
-                    hb.addTableCell(AttachmentsLink + trx_dx.m_notes);
+                    hb.addTableCellHtml(AttachmentsLink + HTMLEncode(trx_dx.m_notes));
 
                 // Custom Fields
 

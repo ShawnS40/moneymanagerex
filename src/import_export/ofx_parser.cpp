@@ -284,6 +284,9 @@ void read_statement(const Node* node, OFXStatement::KIND kind, OFXStatement& stm
     if (const Node* balance = node->child("LEDGERBAL")) {
         stmt.has_balance  = OFXParser::parse_amount(field(balance, "BALAMT"), stmt.balance);
         stmt.balance_date = OFXParser::parse_date(field(balance, "DTASOF"));
+        // Some institutions report the amount owed on a card as a negative number,
+        // others (e.g., RBC) as a positive one. A card rarely has a credit.
+        stmt.balance_owed = stmt.has_uncertain_sign();
     }
 
     const bool is_investment = kind == OFXStatement::INVESTMENT;
@@ -379,6 +382,18 @@ wxString OFXStatement::account_suffix() const
     return OFXParser::normalize_account_id(account_id).Right(4);
 }
 
+bool OFXStatement::has_uncertain_sign() const
+{
+    return kind == CREDIT_CARD && has_balance && balance != 0.0;
+}
+
+double OFXStatement::signed_balance() const
+{
+    if (!has_uncertain_sign())
+        return balance;
+    return balance_owed ? -std::fabs(balance) : std::fabs(balance);
+}
+
 bool OFXStatement::opening_balance(double& value) const
 {
     if (!has_balance)
@@ -392,7 +407,7 @@ bool OFXStatement::opening_balance(double& value) const
             sum += trx.amount;
     }
     // Avoid binary noise, e.g., 0.30000000000000004
-    value = std::round((balance - sum) * 10000.0) / 10000.0;
+    value = std::round((signed_balance() - sum) * 10000.0) / 10000.0;
     return true;
 }
 

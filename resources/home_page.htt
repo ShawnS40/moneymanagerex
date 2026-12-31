@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta http - equiv="Content-Type" content="text/html" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' memory: file: 'unsafe-inline'; style-src 'self' memory: file: 'unsafe-inline'; img-src 'self' memory: file: data: blob:; font-src 'self' memory: file: data:; base-uri 'none'; form-action 'none'">
     <title>Home Page</title>
     <script>
         window.Promise || document.write('<script src="memory:polyfill.min.js"><\/script>');

@@ -208,6 +208,7 @@ private:
     wxPanel* statementsPanel_;
     std::vector<OFXStatement> statements_;
     std::vector<wxChoice*> accountChoices_; // one for each statement
+    std::vector<wxCheckBox*> owedChecks_;   // one for each statement, or nullptr
     std::set<int64> importedIds_;           // transactions created by this import
     wxCheckBox* autoPayeeCheckBox_;
     wxCheckBox* payeeRegExCheckBox_;

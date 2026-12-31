@@ -56,7 +56,10 @@ struct OFXStatement
     wxString start_date;     // ISO date or empty
     wxString end_date;       // ISO date or empty
     bool     has_balance = false;
-    double   balance = 0.0;  // LEDGERBAL
+    double   balance = 0.0;  // LEDGERBAL, as in the file
+    // Credit cards only: the balance is money owed, whatever its sign in the file.
+    // Institutions disagree on the sign, hence this is a guess which can be changed.
+    bool     balance_owed = false;
     wxString balance_date;   // ISO date or empty
     int      unsupported_count = 0; // investment trades, which are not read
     std::vector<OFXTransaction> transactions;
@@ -67,6 +70,10 @@ struct OFXStatement
     wxString type_label() const;
     // Last four characters of the account number.
     wxString account_suffix() const;
+    // Whether the sign of the balance is uncertain, see `balance_owed`.
+    bool has_uncertain_sign() const;
+    // Balance as in MMEX, i.e., negative if money is owed.
+    double signed_balance() const;
     // Balance before the first transaction, such that the account agrees with the
     // balance reported by the institution. Returns false if it cannot be calculated.
     bool opening_balance(double& value) const;

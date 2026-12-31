@@ -57,6 +57,7 @@ int main(int argc, char** argv)
         CHECK(same(s[0].transactions[0].amount, -45.10));
         CHECK(s[0].transactions[1].check_num == "117");
         CHECK(s[0].transactions[2].memo.empty());
+        CHECK(!s[0].has_uncertain_sign());
         CHECK(s[0].opening_balance(open) && same(open, 1000.0));
         CHECK(s[0].first_date() == "2026-11-01");
         CHECK(s[1].type_label() == "Savings");
@@ -82,7 +83,23 @@ int main(int argc, char** argv)
         CHECK(s[0].transactions[1].orig_currency == "USD");
         CHECK(!s[0].transactions[2].fitid.empty());
         CHECK(s[0].transactions[2].fitid != s[0].transactions[3].fitid);
+        CHECK(s[0].has_uncertain_sign() && same(s[0].signed_balance(), -142.49));
         CHECK(s[0].opening_balance(open) && same(open, -100.0));
+    }
+
+    // Credit card, the amount owed is positive
+    CHECK(parse(read(dir + "/credit-card-positive.qbo"), s));
+    CHECK(s.size() == 1);
+    if (s.size() == 1) {
+        CHECK(same(s[0].balance, 230.0));
+        CHECK(s[0].balance_owed && same(s[0].signed_balance(), -230.0));
+        CHECK(s[0].opening_balance(open) && same(open, -200.0));
+        s[0].balance_owed = false; // the user says that the card has a credit
+        CHECK(same(s[0].signed_balance(), 230.0));
+        CHECK(s[0].opening_balance(open) && same(open, 260.0));
+        s[0].balance = 0.0;
+        CHECK(!s[0].has_uncertain_sign());
+        CHECK(s[0].opening_balance(open) && same(open, 30.0));
     }
 
     // OFX 2.x (XML), CDATA, invalid transaction, no balance
