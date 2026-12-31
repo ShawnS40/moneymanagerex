@@ -26,6 +26,7 @@
 #include "util/mmImage.h"
 #include "util/mmTreeItemData.h"
 #include "util/mmMultiChoice.h"
+#include "util/_util.h"
 #include "model/BudgetPeriodModel.h"
 #include "_all.h"
 #include "app/mmFrame.h"
@@ -90,10 +91,15 @@ wxString GeneralGroupReport::getHTMLText()
 {
     loop_t contents;
     for (const auto & report : m_sub_reports)
-        contents += report.to_html_row();
+    {
+        row_t row;
+        row(L"REPORTID") = report.m_id.GetValue();
+        row(L"REPORTNAME") = HTMLEncode(report.m_name);
+        contents += row;
+    }
     wxString report_template = group_report_template;
     mm_html_template report(formatHTML(report_template));
-    report(L"REPORTNAME") = this->getTitle() + " For " + this->m_group_name;
+    report(L"REPORTNAME") = HTMLEncode(this->getTitle() + " For " + this->m_group_name);
     report(L"CONTENTS") = contents;
 
     wxString out = wxEmptyString;

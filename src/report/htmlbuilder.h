@@ -46,6 +46,7 @@ struct GraphData
     std::vector<wxColour> colors;
 };
 
+/** Unless noted otherwise, all texts are plain text and are encoded by the builder */
 class mmHTMLBuilder
 {
 public:
@@ -110,6 +111,8 @@ public:
     /** Add a Cell value */
     void addTableCellDate(const wxString& iso_date);
     void addTableCell(const wxString& value, bool numeric = false, bool center = false);
+    /** Add a cell with HTML content (names, notes, etc. must be already encoded with HTMLEncode) */
+    void addTableCellHtml(const wxString& html, bool numeric = false, bool center = false);
     void addEmptyTableCell(const int number = 1);
 
     /** Add a Cell value */
@@ -134,10 +137,11 @@ public:
     void startTotalTableRow();
     //void startTableRow(const wxString& custom_color);
     void endTableRow();
+    /** Start a span with HTML content (it is not encoded) */
     void startSpan(const wxString& val, const wxString& style);
     void endSpan();
 
-    /** append an HTML text */
+    /** append an HTML text (it is not encoded) */
     void addText(const wxString& text);
 
     /** Create an HTML line break */

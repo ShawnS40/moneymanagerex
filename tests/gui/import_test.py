@@ -3,6 +3,7 @@
 Usage: python import_test.py <path to mmex.exe> <repository> <output folder>
 Requires pywinauto and Pillow. The database and settings are created from scratch.
 With "--prepare-only", only create them (this works on every platform).
+With "--sample-data", add an account and transactions which are visible on the dashboard.
 """
 
 import pathlib
@@ -39,6 +40,25 @@ def prepare(repo, out):
     ini.commit()
     ini.close()
     return db_path, ini_path
+
+
+def add_sample_data(db_path):
+    db = sqlite3.connect(db_path)
+    cad, = db.execute("select CURRENCYID from CURRENCYFORMATS_V1 where CURRENCY_SYMBOL='CAD'").fetchone()
+    db.execute(
+        "insert into ACCOUNTLIST_V1(ACCOUNTID, ACCOUNTNAME, ACCOUNTTYPE, STATUS, INITIALBAL, INITIALDATE,"
+        " FAVORITEACCT, CURRENCYID) values(1, 'Sample <i>One</i> M&M', 'Checking', 'Open', 1000, '2020-01-01',"
+        " 'TRUE', ?)", (cad,))
+    db.execute("insert into PAYEE_V1(PAYEEID, PAYEENAME, ACTIVE) values(1, 'Sample Payee', 1)")
+    category, = db.execute("select min(CATEGID) from CATEGORY_V1").fetchone()
+    for code, amount in (("Deposit", 300), ("Withdrawal", 100)):
+        db.execute(
+            "insert into CHECKINGACCOUNT_V1(ACCOUNTID, TOACCOUNTID, PAYEEID, TRANSCODE, TRANSAMOUNT, STATUS,"
+            " CATEGID, TRANSDATE, FOLLOWUPID, TOTRANSAMOUNT, DELETEDTIME)"
+            " values(1, -1, 1, ?, ?, '', ?, strftime('%Y-%m-%dT00:00:00', 'now', 'localtime'), -1, ?, '')",
+            (code, amount, category, amount))
+    db.commit()
+    db.close()
 
 
 def run(exe, repo, out, db_path, ini_path):
@@ -127,6 +147,8 @@ if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     exe_path, repo_path, out_path = (pathlib.Path(a).resolve() for a in args)
     paths = prepare(repo_path, out_path)
+    if "--sample-data" in sys.argv:
+        add_sample_data(paths[0])
     if "--prepare-only" not in sys.argv:
         run(exe_path, repo_path, out_path, *paths)
         check(paths[0])

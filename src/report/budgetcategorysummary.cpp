@@ -26,6 +26,7 @@
 
 #include "base/_defs.h"
 #include "util/mmDateRange.h"
+#include "util/_util.h"
 #include "model/BudgetPeriodModel.h"
 #include "model/BudgetModel.h"
 #include "model/CategoryModel.h"
@@ -127,7 +128,7 @@ wxString mmReportBudgetCategorySummary::getHTMLText()
         amply
             ? _t("Budget Categories for %s")
             : _t("Budget Category Summary for %s"),
-        headingStr + "<br>" + _t("(Estimated vs. Actual)")
+        headingStr + " " + _t("(Estimated vs. Actual)")
     );
     hb.addReportHeader(headingStr, 1, PrefModel::instance().getIgnoreFutureTransactions());
     hb.displayDateHeading(yearBegin.dateTime(), yearEnd.dateTime());
@@ -278,10 +279,10 @@ wxString mmReportBudgetCategorySummary::getHTMLText()
             if (amply) {
                 hb.startTableRow();
                 {
-                    hb.addTableCell(wxString::Format(
+                    hb.addTableCellHtml(wxString::Format(
                         categLevel[sub_a[i].m_id].second + "<a href=\"viewtrans:%lld\" target=\"_blank\">%s</a>",
                         sub_a[i].m_id,
-                        sub_a[i].m_name
+                        HTMLEncode(sub_a[i].m_name)
                     ));
                     hb.addMoneyCell(estimated);
                     hb.addMoneyCell(actual);
@@ -302,10 +303,10 @@ wxString mmReportBudgetCategorySummary::getHTMLText()
                             hb.startAltTableRow();
                             {
                                 int index = totals_stack.back();
-                                hb.addTableCell(wxString::Format(
+                                hb.addTableCellHtml(wxString::Format(
                                     categLevel[sub_a[index].m_id].second + "<a href=\"viewtrans:%lld:-2\" target=\"_blank\">%s</a>",
                                     sub_a[index].m_id,
-                                    sub_a[index].m_name
+                                    HTMLEncode(sub_a[index].m_name)
                                 ));
                                 hb.addMoneyCell(catTotalsEstimated[sub_a[index].m_id]);
                                 hb.addMoneyCell(catTotalsActual[sub_a[index].m_id]);
@@ -321,10 +322,10 @@ wxString mmReportBudgetCategorySummary::getHTMLText()
                         hb.startAltTableRow();
                         {
                             int index = totals_stack.back();
-                            hb.addTableCell(wxString::Format(
+                            hb.addTableCellHtml(wxString::Format(
                                 categLevel[sub_a[index].m_id].second + "<a href=\"viewtrans:%lld:-2\" target=\"_blank\">%s</a>",
                                 sub_a[index].m_id,
-                                sub_a[index].m_name
+                                HTMLEncode(sub_a[index].m_name)
                             ));
                             hb.addMoneyCell(catTotalsEstimated[sub_a[index].m_id]);
                             hb.addMoneyCell(catTotalsActual[sub_a[index].m_id]);

@@ -197,19 +197,19 @@ wxString StocksReport::getHTMLText()
 
                 hb.startTableCell(" style='text-align:right;' nowrap");
                 if (forex_real_gain_loss != 0) {
-                    hb.startSpan(CurrencyModel::instance().toCurrency(m_real_gain_loss_excl_forex), wxString::Format(" style='text-align:right;%s' nowrap"
+                    hb.startSpan(HTMLEncode(CurrencyModel::instance().toCurrency(m_real_gain_loss_excl_forex)), wxString::Format(" style='text-align:right;%s' nowrap"
                         , m_real_gain_loss_excl_forex < 0 ? "color:red;" : ""));
                     hb.endSpan();
                     hb.startSpan(" + ", "");
                     hb.endSpan();
-                    hb.startSpan(CurrencyModel::instance().toCurrency(forex_real_gain_loss), wxString::Format(" style='text-align:right;%s' nowrap"
+                    hb.startSpan(HTMLEncode(CurrencyModel::instance().toCurrency(forex_real_gain_loss)), wxString::Format(" style='text-align:right;%s' nowrap"
                         , forex_real_gain_loss < 0 ? "color:red;" : ""));
                     hb.endSpan();
                     hb.startSpan(" FX", "");
                     hb.endSpan();
                     hb.addLineBreak();
                 }
-                hb.startSpan(CurrencyModel::instance().toCurrency(m_real_gain_loss_sum_total), wxString::Format(" style='text-align:right;%s' nowrap"
+                hb.startSpan(HTMLEncode(CurrencyModel::instance().toCurrency(m_real_gain_loss_sum_total)), wxString::Format(" style='text-align:right;%s' nowrap"
                     , m_real_gain_loss_sum_total < 0 ? "color:red;" : ""));
                 hb.endSpan();
 
@@ -217,26 +217,26 @@ wxString StocksReport::getHTMLText()
 
                 hb.startTableCell(" style='text-align:right;' nowrap");
                 if (forex_unreal_gain_loss != 0) {
-                    hb.startSpan(CurrencyModel::instance().toCurrency(m_unreal_gain_loss_excl_forex), wxString::Format(" style='text-align:right;%s' nowrap"
+                    hb.startSpan(HTMLEncode(CurrencyModel::instance().toCurrency(m_unreal_gain_loss_excl_forex)), wxString::Format(" style='text-align:right;%s' nowrap"
                         , m_unreal_gain_loss_excl_forex < 0 ? "color:red;" : ""));
                     hb.endSpan();
                     hb.startSpan(" + ", "");
                     hb.endSpan();
-                    hb.startSpan(CurrencyModel::instance().toCurrency(forex_unreal_gain_loss), wxString::Format(" style='text-align:right;%s' nowrap"
+                    hb.startSpan(HTMLEncode(CurrencyModel::instance().toCurrency(forex_unreal_gain_loss)), wxString::Format(" style='text-align:right;%s' nowrap"
                         , forex_unreal_gain_loss < 0 ? "color:red;" : ""));
                     hb.endSpan();
                     hb.startSpan(" FX", "");
                     hb.endSpan();
                     hb.addLineBreak();
                 }
-                hb.startSpan(CurrencyModel::instance().toCurrency(m_unreal_gain_loss_sum_total), wxString::Format(" style='text-align:right;%s' nowrap"
+                hb.startSpan(HTMLEncode(CurrencyModel::instance().toCurrency(m_unreal_gain_loss_sum_total)), wxString::Format(" style='text-align:right;%s' nowrap"
                     , m_unreal_gain_loss_sum_total < 0 ? "color:red;" : ""));
                 hb.endSpan();
 
                 hb.endTableCell();
 
                 hb.startTableCell(" style='text-align:right;' nowrap");
-                hb.startSpan(CurrencyModel::instance().toCurrency(m_stock_balance), "");
+                hb.startSpan(HTMLEncode(CurrencyModel::instance().toCurrency(m_stock_balance)), "");
                 hb.endSpan();
 
                 hb.endTableCell();

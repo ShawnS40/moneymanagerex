@@ -146,7 +146,7 @@ void DashboardPanel::insertDataIntoTemplate()
         locale = "en-US";
     }
     locale.Replace("_", "-");
-    m_htmlText_mLabel["LOCALE"] = locale;
+    m_htmlText_mLabel["LOCALE"] = JSEncode(locale);
 
     double tBalance = 0.0, tAccountBalance = 0.0, tReconciled = 0.0;
 
@@ -222,16 +222,16 @@ void DashboardPanel::insertDataIntoTemplate()
             mmImage::themeMetaString(mmImage::COLOR_REPORT_DEBIT)
         );
     m_htmlText_mLabel["INCOME_VS_EXPENSES_CURR_PFX_SYMBOL"] = base_currency_n
-        ? base_currency_n->m_prefix_symbol
+        ? JSEncode(base_currency_n->m_prefix_symbol)
         : "$";
     m_htmlText_mLabel["INCOME_VS_EXPENSES_CURR_SFX_SYMBOL"] = base_currency_n
-        ? base_currency_n->m_suffix_symbol
+        ? JSEncode(base_currency_n->m_suffix_symbol)
         : "";
     m_htmlText_mLabel["INCOME_VS_EXPENSES_CURR_GROUP_SEPARATOR"] = base_currency_n
-        ? base_currency_n->m_group_separator
+        ? JSEncode(base_currency_n->m_group_separator)
         : ",";
     m_htmlText_mLabel["INCOME_VS_EXPENSES_CURR_DECIMAL_POINT"] = base_currency_n
-        ? base_currency_n->m_decimal_point
+        ? JSEncode(base_currency_n->m_decimal_point)
         : ".";
     m_htmlText_mLabel["INCOME_VS_EXPENSES_CURR_SCALE"] = base_currency_n
         ? wxString::Format("%d", static_cast<int>(log10(base_currency_n->m_scale.GetValue())))
@@ -253,7 +253,11 @@ void DashboardPanel::insertDataIntoTemplate()
 
 const wxString DashboardPanel::getToggles()
 {
-    const wxString json = InfoModel::instance().getString("HOME_PAGE_STATUS", "{}");
+    wxString json = InfoModel::instance().getString("HOME_PAGE_STATUS", "{}");
+    Document j_doc;
+    if (j_doc.Parse(json.utf8_str()).HasParseError())
+        return "{}";
+    json.Replace("<", "\\u003c");
     return json;
 }
 
@@ -306,6 +310,16 @@ void DashboardPanel::onNewWindow(wxWebViewEvent& evt)
 
 void DashboardPanel::onLinkClicked(wxWebViewEvent& event)
 {
+    // On macOS this event is also sent for links to a new window (see onNewWindow)
+    bool is_page = true;
+#ifdef __WXMAC__
+    is_page = (event.GetInt() != 0);
+#endif
+    if (is_page && !isLocalPage(event.GetURL())) {
+        event.Veto();
+        return;
+    }
+
     const wxString& url = wxURI::Unescape(event.GetURL());
     if (!url.Contains("#"))
         return;

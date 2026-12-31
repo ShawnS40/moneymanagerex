@@ -144,6 +144,7 @@ private:
 
 private:
     void onNewWindow(                wxWebViewEvent& event);
+    void onNavigating(               wxWebViewEvent& event);
     void onYearChanged(              wxCommandEvent& event);
     void onBudgetChanged(            wxCommandEvent& event);
     void onStartEndDateChanged(      wxDateEvent&    event);

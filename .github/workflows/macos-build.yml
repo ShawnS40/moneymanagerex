@@ -118,7 +118,7 @@ jobs:
 
       - name: Test that the app starts from the disk image
         run: |
-          python3 tests/gui/import_test.py none . gui-test --prepare-only
+          python3 tests/gui/import_test.py none . gui-test --prepare-only --sample-data
           hdiutil attach MoneyManagerEx-QBO-QFX.dmg -mountpoint /tmp/mmex-dmg -nobrowse
           /tmp/mmex-dmg/*.app/Contents/MacOS/mmex -s -i "$PWD/gui-test/mmexini.db3" "$PWD/gui-test/test.mmb" &
           pid=$!
@@ -126,6 +126,10 @@ jobs:
           screencapture -x gui-test/start.png || true
           kill -0 $pid
           kill $pid
+          # The dashboard shows names as they are, and its chart is drawn.
+          swift tests/gui/ocr.swift gui-test/start.png | tee gui-test/start.txt
+          grep -F '<i>' gui-test/start.txt
+          test "$(grep -c 'Expenses' gui-test/start.txt)" -ge 2
 
       - uses: actions/upload-artifact@v4
         if: always()
