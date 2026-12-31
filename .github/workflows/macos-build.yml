@@ -108,7 +108,12 @@ jobs:
           otool -L dmg/*.app/Contents/MacOS/mmex
           if otool -L dmg/*.app/Contents/MacOS/mmex | grep -E '/usr/local|/opt/homebrew'; then exit 1; fi
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "Money Manager Ex" -srcfolder dmg -format UDZO MoneyManagerEx-QBO-QFX.dmg
+          # The system may still scan the new files, which makes hdiutil fail with "Resource busy".
+          for i in 1 2 3 4 5; do
+            if hdiutil create -ov -volname "Money Manager Ex" -srcfolder dmg -format UDZO MoneyManagerEx-QBO-QFX.dmg; then break; fi
+            test $i -lt 5
+            sleep 10
+          done
 
       - uses: actions/upload-artifact@v4
         with:
