@@ -93,8 +93,13 @@ def run(exe, repo, out, db_path, ini_path):
             main.post_message(0x0111, item.item_id())  # WM_COMMAND
             dialog = app.window(title_re="Import OFX, QFX or QBO.*")
             dialog.wait("visible enabled", timeout=20)
-            dialog.child_window(title_re=".*Browse.*", class_name="Button").click()
             chooser = app.window(title_re="Choose OFX.*")
+            for _ in range(5):
+                # Windows ignores a click if the dialog is not active.
+                dialog.set_focus()
+                dialog.child_window(title_re=".*Browse.*", class_name="Button").click()
+                if chooser.exists(timeout=5):
+                    break
             chooser.wait("visible enabled", timeout=20)
             # 1148 is the file name in the standard dialog of Windows
             edit = chooser.child_window(control_id=1148, class_name="Edit")
