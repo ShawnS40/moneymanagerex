@@ -127,7 +127,9 @@ jobs:
           kill -0 $pid
           kill $pid
           # The dashboard shows names as they are, and its chart is drawn.
-          swift tests/gui/ocr.swift gui-test/start.png | tee gui-test/start.txt
+          # The screen of the Intel machines has a low resolution, enlarge it for the text recognition.
+          sips --resampleWidth 5120 gui-test/start.png --out gui-test/large.png
+          swift tests/gui/ocr.swift gui-test/large.png | tee gui-test/start.txt
           grep -F '<i>' gui-test/start.txt
           test "$(grep -c 'Expenses' gui-test/start.txt)" -ge 2
 
