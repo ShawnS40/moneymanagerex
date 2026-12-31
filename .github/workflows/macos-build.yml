@@ -137,7 +137,7 @@ jobs:
           swift tests/gui/ocr.swift gui-test/large.png | tee gui-test/start.txt
           grep -F '<i>' gui-test/start.txt
           # legend or axis of the chart
-          grep -E 'Income +Expenses|^(80|160|240|320)$' gui-test/start.txt
+          grep -E 'Income[^a-z]+Expenses|^(80|160|240|320)$' gui-test/start.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
