@@ -2,16 +2,19 @@
 
 #include "base/_defs.h"
 #include <map>
+#include <set>
+#include <vector>
 #include <wx/event.h>
 #include <wx/grid.h>
 #include <wx/wx.h>
-#include <wx/xml/xml.h>
 
 #include "model/CategoryModel.h"
 #include "model/PayeeModel.h"
+#include "ofx_parser.h"
 
 struct OFXImportResult
 {
+    wxString account;
     wxString fitid;
     wxString date;
     wxString amount;
@@ -190,14 +193,24 @@ private:
     void OnBrowse(wxCommandEvent& event);
     void OnImport(wxCommandEvent& event);
     void OnUseFuzzyMatchingToggled(wxCommandEvent& event);
-    bool ParseOFX(const wxString& filePath, std::vector<OFXImportResult>& importResults, OFXImportStats& stats);
-    bool ImportTransactions(wxXmlNode* banktranlist, wxLongLong accountID, std::vector<OFXImportResult>& results, OFXImportStats& stats);
+    bool LoadFile(const wxString& filePath);
+    void ShowStatements();
+    const AccountData* FindAccount(const OFXStatement& stmt) const;
+    wxString NewAccountName(const OFXStatement& stmt) const;
+    int64 CreateAccount(const OFXStatement& stmt);
+    void CompleteAccount(int64 account_id, const OFXStatement& stmt);
+    bool IsDuplicate(const OFXTransaction& trx, int64 account_id) const;
+    bool ImportTransactions(const OFXStatement& stmt, int64 account_id, std::vector<OFXImportResult>& results, OFXImportStats& stats);
     wxString getPayeeName(const wxString& memo, bool& usedRegex, wxString& regexPattern, double& matchConfidence, wxString& matchMethod,
                           wxString& matchRegexPattern);
 
     wxTextCtrl* fileNameCtrl_;
-    wxChoice* accountDropDown_;
-    wxLongLong account_id_;
+    wxPanel* statementsPanel_;
+    std::vector<OFXStatement> statements_;
+    std::vector<wxChoice*> accountChoices_; // one for each statement
+    std::vector<wxCheckBox*> owedChecks_;   // one for each statement, or nullptr
+    std::set<int64> importedIds_;           // transactions created by this import
+    wxCheckBox* autoPayeeCheckBox_;
     wxCheckBox* payeeRegExCheckBox_;
     wxCheckBox* useFuzzyMatchingCheckBox_;
     wxChoice* fuzzyConfidenceChoice_;
@@ -215,7 +228,8 @@ class mmOFXImportSummaryDialog : public wxDialog
     wxDECLARE_EVENT_TABLE();
 
 public:
-    mmOFXImportSummaryDialog(wxWindow* parent, const std::vector<OFXImportResult>& results, const OFXImportStats& stats, wxLongLong importStartTime);
+    mmOFXImportSummaryDialog(wxWindow* parent, const std::vector<OFXImportResult>& results, const OFXImportStats& stats,
+                             const wxArrayString& accountNotes, wxLongLong importStartTime);
 
 private:
     void OnOK(wxCommandEvent& event);

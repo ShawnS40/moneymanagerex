@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
 
 #include "base/mmUserColor.h"
 #include "util/mmAttachment.h"
+#include "util/_util.h"
 #include "dialog/AttachmentDialog.h"
 #include "report/htmlbuilder.h"
 
@@ -259,7 +260,7 @@ table {
         }
 
         //Notes
-        hb.addTableCell(AttachmentsLink + trx_dx.m_notes);
+        hb.addTableCellHtml(AttachmentsLink + HTMLEncode(trx_dx.m_notes));
         hb.endTableRow();
     }
     hb.endTbody();

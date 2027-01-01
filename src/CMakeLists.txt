@@ -496,6 +496,8 @@ add_executable(${MMEX_EXE} WIN32 MACOSX_BUNDLE
     import_export/export.h
     import_export/ofx_import_gui.cpp
     import_export/ofx_import_gui.h
+    import_export/ofx_parser.cpp
+    import_export/ofx_parser.h
     import_export/parsers.cpp
     import_export/parsers.h
     import_export/payeematchandmerge.cpp
@@ -585,3 +587,14 @@ endif()
 install(TARGETS ${MMEX_EXE}
     RUNTIME DESTINATION ${MMEX_BIN_DIR}
     BUNDLE  DESTINATION .)
+
+if(MMEX_BUILD_TESTS)
+    add_executable(ofx_parser_test
+        ${PROJECT_SOURCE_DIR}/tests/ofx_parser_test.cpp
+        import_export/ofx_parser.cpp)
+    target_include_directories(ofx_parser_test PRIVATE .)
+    target_link_libraries(ofx_parser_test PRIVATE wxWidgets)
+    if(MSVC)
+        target_compile_options(ofx_parser_test PRIVATE /utf-8)
+    endif()
+endif()

@@ -1,0 +1,155 @@
+name: Windows Build
+
+on:
+  push:
+    branches:
+      - "master"
+      - "qbo-qfx-import"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag of a new draft release with the installer (empty: only build)"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WX_VERSION: 3.3.4
+  CURL_TAG: curl-8_5_0
+  CURL_DIR: C:\curl
+  wxwin: C:\wxWidgets
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - name: Install gettext
+        run: choco install gettext -y --no-progress
+
+      - name: Restore libraries cache
+        id: libs
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            C:\wxWidgets\lib
+            C:\wxWidgets\include
+            C:\curl
+          key: libs-wx${{ env.WX_VERSION }}-${{ env.CURL_TAG }}-windows-2022-v1
+
+      # wxWidgets is not precompiled with the Edge backend
+      - name: Build wxWidgets
+        if: steps.libs.outputs.cache-hit != 'true'
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" amd64 || exit /b 1
+          curl -fsSL -o %RUNNER_TEMP%\wx.7z https://github.com/wxWidgets/wxWidgets/releases/download/v%WX_VERSION%/wxWidgets-%WX_VERSION%.7z || exit /b 1
+          7z x -y -o%wxwin% %RUNNER_TEMP%\wx.7z > nul || exit /b 1
+          cd /d %wxwin%
+          cmake . -G Ninja -DCMAKE_BUILD_TYPE=Release -DwxBUILD_SHARED=ON -DwxUSE_WEBVIEW_EDGE=ON -DwxBUILD_VENDOR=mmex || exit /b 1
+          cmake --build . || exit /b 1
+
+      - name: Build curl
+        if: steps.libs.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --depth=1 -b %CURL_TAG% https://github.com/curl/curl.git %RUNNER_TEMP%\curl-src || exit /b 1
+          cmake -S %RUNNER_TEMP%\curl-src -B %RUNNER_TEMP%\curl-build -G "Visual Studio 17 2022" -A x64 -DBUILD_CURL_EXE=OFF -DBUILD_SHARED_LIBS=OFF -DHTTP_ONLY=ON -DENABLE_MANUAL=OFF -DCURL_USE_SCHANNEL=ON -DCURL_USE_LIBPSL=OFF -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=%CURL_DIR% || exit /b 1
+          cmake --build %RUNNER_TEMP%\curl-build --target install --config Release || exit /b 1
+
+      # Save now, so that a failure below does not discard it
+      - name: Save libraries cache
+        if: steps.libs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            C:\wxWidgets\lib
+            C:\wxWidgets\include
+            C:\curl
+          key: ${{ steps.libs.outputs.cache-primary-key }}
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build Money Manager Ex
+        run: |
+          set "PATH=%PATH%;C:\Program Files\gettext-iconv\bin;C:\Program Files\gettext-tools-windows\bin"
+          set CL=/MP
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH=%CURL_DIR% -DwxWidgets_USE_REL_AND_DBG=0 -DMMEX_BUILD_TESTS=ON || exit /b 1
+          cmake --build build --config Release || exit /b 1
+          cmake --install build --config Release --prefix stage || exit /b 1
+          dir /s /b build\*.exe stage\*.exe
+
+      - name: Test the file reader
+        run: |
+          set "PATH=%PATH%;%wxwin%\lib\vc_x64_dll"
+          for /r build %%f in (ofx_parser_test.ex?) do "%%f" tests\data || exit /b 1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoneyManagerEx-Windows
+          path: stage
+          if-no-files-found: error
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS"
+          if (-not (Test-Path "$nsis\makensis.exe")) { choco install nsis -y --no-progress }
+          $env:PATH += ";$nsis"
+          # Not just "cpack", because Chocolatey has another program with this name
+          $cpack = Join-Path (Split-Path (Get-Command cmake).Source) cpack.exe
+          & $cpack --config build\CPackConfig.cmake -C Release -G NSIS -B package
+          if ($LASTEXITCODE) { Get-Content package\_CPack_Packages\*\NSIS\NSISOutput.log -ErrorAction Ignore; exit 1 }
+          Move-Item package\*.exe package\MoneyManagerEx-QBO-QFX-Setup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoneyManagerEx-Windows-installer
+          path: package/MoneyManagerEx-QBO-QFX-Setup.exe
+          if-no-files-found: error
+
+      - name: Install
+        run: |
+          start /wait "" package\MoneyManagerEx-QBO-QFX-Setup.exe /S || exit /b 1
+          dir "C:\Program Files\Money Manager EX\bin\*.exe" || exit /b 1
+
+      - name: Test the import in the installed app
+        run: |
+          python -m pip install -q pywinauto pillow || exit /b 1
+          python tests\gui\import_test.py "C:\Program Files\Money Manager EX\bin\mmex.exe" . gui-test
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui-test-windows
+          path: gui-test
+
+  # Only a draft: someone checks it and publishes it.
+  draft-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MoneyManagerEx-Windows-installer
+
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          sha256sum MoneyManagerEx-QBO-QFX-Setup.exe
+          gh release create "$TAG" MoneyManagerEx-QBO-QFX-Setup.exe --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --draft --title "$TAG" --notes ""
