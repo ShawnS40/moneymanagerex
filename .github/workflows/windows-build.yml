@@ -6,6 +6,10 @@ on:
       - "master"
       - "qbo-qfx-import"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag of a new draft release with the installer (empty: only build)"
+        default: ""
 
 permissions:
   contents: read
@@ -94,13 +98,58 @@ jobs:
           path: stage
           if-no-files-found: error
 
-      - name: Test the import in the app
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS"
+          if (-not (Test-Path "$nsis\makensis.exe")) { choco install nsis -y --no-progress }
+          $env:PATH += ";$nsis"
+          # Not just "cpack", because Chocolatey has another program with this name
+          $cpack = Join-Path (Split-Path (Get-Command cmake).Source) cpack.exe
+          & $cpack --config build\CPackConfig.cmake -C Release -G NSIS -B package
+          if ($LASTEXITCODE) { Get-Content package\_CPack_Packages\*\NSIS\NSISOutput.log -ErrorAction Ignore; exit 1 }
+          Move-Item package\*.exe package\MoneyManagerEx-QBO-QFX-Setup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoneyManagerEx-Windows-installer
+          path: package/MoneyManagerEx-QBO-QFX-Setup.exe
+          if-no-files-found: error
+
+      - name: Install
+        run: |
+          start /wait "" package\MoneyManagerEx-QBO-QFX-Setup.exe /S || exit /b 1
+          dir "C:\Program Files\Money Manager EX\bin\*.exe" || exit /b 1
+
+      - name: Test the import in the installed app
         run: |
           python -m pip install -q pywinauto pillow || exit /b 1
-          python tests\gui\import_test.py stage\bin\mmex.exe . gui-test
+          python tests\gui\import_test.py "C:\Program Files\Money Manager EX\bin\mmex.exe" . gui-test
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: gui-test-windows
           path: gui-test
+
+  # Only a draft: someone checks it and publishes it.
+  draft-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MoneyManagerEx-Windows-installer
+
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          sha256sum MoneyManagerEx-QBO-QFX-Setup.exe
+          gh release create "$TAG" MoneyManagerEx-QBO-QFX-Setup.exe --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --draft --title "$TAG" --notes ""
